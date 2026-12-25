@@ -1,0 +1,155 @@
+name: Build & Release Euler Forge (Windows 11)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python CAS dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python-cas/requirements.txt pyinstaller
+
+      - name: Run Python CAS unit tests
+        env:
+          PYTHONPATH: python-cas
+        run: python -m unittest discover -s python-cas/tests -v
+
+      - name: Build standalone SymPy CAS sidecar (euler-cas.exe)
+        run: python python-cas/build_sidecar.py
+
+      - name: Smoke-test euler-cas.exe stdio RPC
+        shell: pwsh
+        run: |
+          $exe = "src-tauri/resources/cas-engine/euler-cas.exe"
+          if (-not (Test-Path $exe)) { throw "Sidecar executable missing: $exe" }
+          $inputLines = @(
+            '{"id":1,"method":"ping","params":{}}',
+            '{"id":2,"method":"create_session","params":{"technique":"poly_factor","difficulty":1}}'
+          ) -join "`n"
+          $out = $inputLines | & $exe --stdio
+          $outText = ($out -join "`n")
+          Write-Host "Sidecar smoke output:"
+          Write-Host $outText
+          if ($outText -notmatch '"engine":\s*"euler-cas"') { throw "Ping failed!" }
+          if ($outText -notmatch '"astState"') { throw "create_session failed!" }
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install npm dependencies
+        run: npm ci --include=dev
+
+      - name: Run frontend unit tests & build
+        run: |
+          npm test
+          npm run build
+
+      - name: Build Tauri v2 Windows 11 installers & executable
+        run: npx tauri build --bundles nsis,msi
+
+      - name: Package Portable Win64 ZIP & publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+          $ver = $conf.version
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME) {
+            $env:GITHUB_REF_NAME
+          } else {
+            "v$ver"
+          }
+
+          $assets = @()
+          $nsisFiles = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue
+          $msiFiles = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue
+          foreach ($f in $nsisFiles) { $assets += $f.FullName }
+          foreach ($f in $msiFiles) { $assets += $f.FullName }
+
+          $exe = Get-ChildItem "src-tauri/target/release/*.exe" | Where-Object { $_.Name -notlike "*-setup.exe" } | Select-Object -First 1
+          if (-not $exe) {
+            throw "Built Tauri executable not found in src-tauri/target/release/"
+          }
+
+          $portableDir = "portable-win64"
+          if (Test-Path $portableDir) { Remove-Item -Recurse -Force $portableDir }
+          New-Item -ItemType Directory -Force -Path "$portableDir/resources/cas-engine" | Out-Null
+          Copy-Item $exe.FullName "$portableDir/EulerForge.exe"
+          Copy-Item -Recurse -Force "src-tauri/resources/cas-engine/*" "$portableDir/resources/cas-engine/"
+          if (Test-Path "src-tauri/target/release/WebView2Loader.dll") {
+            Copy-Item "src-tauri/target/release/WebView2Loader.dll" "$portableDir/"
+          }
+
+          $zipPath = Join-Path (Get-Location) "Euler-Forge-Portable-win64.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "$portableDir/*" -DestinationPath $zipPath -Force
+          $assets += $zipPath
+
+          Write-Host "Publishing tag $tag with assets:"
+          $assets | ForEach-Object {
+            $sz = [math]::Round((Get-Item $_).Length / 1MB, 2)
+            Write-Host " - $_ ($sz MB)"
+          }
+
+          $notes = @(
+            "## Euler Forge $tag — Windows 11 Mathematical Sandbox (100% Offline)"
+            ""
+            "- **Windows Installer (`*-setup.exe` / `*.msi`)**: Recommended — Start Menu & Desktop shortcuts."
+            "- **Portable (`Euler-Forge-Portable-win64.zip`)**: Extract anywhere and run `EulerForge.exe` directly."
+            ""
+            "### What's Included"
+            "- **Module 01: Limits Lab** — Infinite open mathematical sandbox with SymPy CAS sidecar (zero internet required)."
+            "- **Mouse Drag-and-Drop AST Sculpting** — Cancel, Factor, Forced Factor, Distribute, Split/Merge Fractions, Root Extract (`|x|` guard), Commute."
+            "- **Hover X-Ray & Live Boss Shield** — Real-time local behavior (`→ 0⁺`, `→ +∞`, `osc`) + 3-Tier Equivalence Oracle & trap detector."
+            "- **Branching Derivation Tree (DAG)** — Fork multiple solutions from the root, Replay, export LaTeX / Markdown."
+            "- **Live Approach Table, Canvas2D Curve Microscope & Squeeze Theorem Sandbox**."
+            "- **20 Curated Moroccan 2BAC PC Wataniyat Boss Vault + Custom Limit Studio**."
+            "- **Trilingual UI (`AR` / `EN` / `FR`)** with strict LTR math isolation & OLED Obsidian desktop theme."
+            "- **Future-Proof Modular Architecture** ready for Derivatives, Integrals, Sequences, Complex Numbers & ODEs."
+          ) -join "`n"
+
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if (-not $exists) {
+            gh release create $tag @assets --title "Euler Forge $tag (Windows 11)" --notes $notes
+          } else {
+            gh release upload $tag @assets --clobber
+          }

@@ -1,0 +1,11 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/resources/cas-engine
+python-cas/build
+python-cas/dist
+python-cas/__pycache__
+python-cas/**/__pycache__
+*.pyc
+.DS_Store
+*.log
