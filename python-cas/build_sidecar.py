@@ -21,7 +21,7 @@ def main() -> None:
         "--noconfirm",
         "--clean",
         "--onedir",
-        "--noconsole",
+        "--console",
         "--name",
         "euler-cas",
         "--paths",
