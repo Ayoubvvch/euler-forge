@@ -34,6 +34,12 @@ from engine.ast_cas import (  # noqa: E402
     verify_squeeze_bounds,
     verify_step_oracle,
 )
+from engine.i18n_cas import (  # noqa: E402
+    localize_options,
+    localize_oracle,
+    localize_shield,
+    localize_text,
+)
 from engine.models import Difficulty, Technique  # noqa: E402
 from engine.sandbox import (  # noqa: E402
     _eval_clean,
@@ -154,7 +160,7 @@ def _format_limit_plain(val: sp.Expr) -> str:
     return str(val).replace("oo", "∞")
 
 
-def _extract_meta_for_seed(seed: str, fallback_tech: str, fallback_diff: int) -> dict[str, Any]:
+def _extract_meta_for_seed(seed: str, fallback_tech: str, fallback_diff: int, lang: str = "ar") -> dict[str, Any]:
     meta: dict[str, Any] = {
         "seed": seed,
         "technique": fallback_tech,
@@ -174,22 +180,270 @@ def _extract_meta_for_seed(seed: str, fallback_tech: str, fallback_diff: int) ->
             clean_hints: list[str] = []
             for h in raw_hints:
                 if isinstance(h, dict):
-                    clean_hints.append(str(h.get("ar") or h.get("en") or h.get("fr") or ""))
+                    txt = str(h.get(lang) or h.get("ar") or h.get("en") or h.get("fr") or "")
                 else:
-                    clean_hints.append(str(h))
-            meta["strategy_hints"] = [x for x in clean_hints if x]
-            raw_trap = strat.get("trap_alert") or ""
+                    txt = str(h)
+                if txt:
+                    clean_hints.append(localize_text(txt, lang))
+            meta["strategy_hints"] = clean_hints
+            raw_trap = strat.get("trap_alert") or strat.get("trap_note") or ""
             if isinstance(raw_trap, dict):
-                meta["trap_alert"] = str(raw_trap.get("ar") or raw_trap.get("en") or raw_trap.get("fr") or "")
+                trap_txt = str(raw_trap.get(lang) or raw_trap.get("ar") or raw_trap.get("en") or raw_trap.get("fr") or "")
             else:
-                meta["trap_alert"] = str(raw_trap)
+                trap_txt = str(raw_trap)
+            meta["trap_alert"] = localize_text(trap_txt, lang) if trap_txt else ""
         except Exception:
             pass
     return meta
 
 
+def _sign_of_limit_val(val: sp.Expr) -> str:
+    if val == sp.oo:
+        return "+"
+    if val == -sp.oo:
+        return "-"
+    try:
+        fv = float(sp.N(val))
+        if abs(fv) < 1e-10:
+            return "0"
+        return "+" if fv > 0 else "-"
+    except Exception:
+        return "?"
+
+
+def _eval_den_side_sign(den_expr: sp.Expr, var: sp.Symbol, pt: sp.Expr, side_dir: str) -> str:
+    """Determine whether denominator approaches 0+, 0-, or nonzero from side_dir ('+' or '-')."""
+    try:
+        lv = _real_limit(den_expr, var, pt, side_dir)
+        if lv != 0 and not (hasattr(lv, "equals") and lv.equals(0)):
+            return "nonzero"
+        eps = 1e-4 if side_dir == "+" else -1e-4
+        xv = float(sp.N(pt)) + eps
+        dv = float(sp.N(den_expr.subs(var, xv)))
+        if dv > 0:
+            return "0+"
+        if dv < 0:
+            return "0-"
+        return "0"
+    except Exception:
+        return "?"
+
+
+def _compute_sign_study(ast_node: dict[str, Any], var_name: str, target_str: str, direction: str) -> dict[str, Any]:
+    """Extract numerator sign, denominator one-sided signs (0+/0-), and SymPy ground truth for k/0±."""
+    var = sp.Symbol("n", integer=True, positive=True) if var_name == "n" else (
+        sp.Symbol("t", real=True) if var_name == "t" else sp.Symbol("x", real=True)
+    )
+    t_clean = (target_str or "0").replace("−", "-").replace("π", "pi").replace("∞", "oo").strip()
+    t_low = t_clean.lower()
+    if t_low in ("+oo", "oo", "inf", "+inf"):
+        pt_kind, pt_sym, side = "+oo", "+oo", "+oo"
+    elif t_low in ("-oo", "-inf"):
+        pt_kind, pt_sym, side = "-oo", "-oo", "-oo"
+    else:
+        pt_kind, pt_sym = "finite", t_clean
+        side = _dir_to_side(direction)
+    pt, d = _sympy_point(pt_kind, pt_sym, side)
+
+    expr = _eval_clean(ast_to_sympy(ast_node, use_real_root=False))
+    num_e, den_e = sp.fraction(sp.together(expr))
+    if ast_node.get("type") == "Frac":
+        num_e = _eval_clean(ast_to_sympy(ast_node["num"], use_real_root=False))
+        den_e = _eval_clean(ast_to_sympy(ast_node["den"], use_real_root=False))
+
+    d_eff = "-" if d == "-" else "+"
+    lim_num = _real_limit(num_e, var, pt, d_eff)
+    num_sign = _sign_of_limit_val(lim_num)
+    den_sign_left = _eval_den_side_sign(den_e, var, pt, "-") if pt.is_finite else "nonzero"
+    den_sign_right = _eval_den_side_sign(den_e, var, pt, "+") if pt.is_finite else "nonzero"
+
+    lim_left = _real_limit(expr, var, pt, "-") if pt.is_finite else _real_limit(expr, var, pt, d_eff)
+    lim_right = _real_limit(expr, var, pt, "+") if pt.is_finite else lim_left
+
+    if direction == "MINUS":
+        expected_final = "+oo" if lim_left == sp.oo else ("-oo" if lim_left == -sp.oo else _format_limit_plain(lim_left))
+        expected_den = den_sign_left
+    elif direction == "PLUS":
+        expected_final = "+oo" if lim_right == sp.oo else ("-oo" if lim_right == -sp.oo else _format_limit_plain(lim_right))
+        expected_den = den_sign_right
+    else:
+        if lim_left == lim_right:
+            expected_final = "+oo" if lim_right == sp.oo else ("-oo" if lim_right == -sp.oo else _format_limit_plain(lim_right))
+            expected_den = den_sign_right
+        else:
+            expected_final = "split"
+            expected_den = "split"
+
+    return {
+        "var_name": var_name,
+        "target_str": t_clean,
+        "direction": direction,
+        "num_latex": _sympy_to_latex(num_e),
+        "den_latex": _sympy_to_latex(den_e),
+        "lim_num_plain": _format_limit_plain(lim_num),
+        "num_sign": num_sign,
+        "den_sign_left": den_sign_left,
+        "den_sign_right": den_sign_right,
+        "lim_left_plain": _format_limit_plain(lim_left),
+        "lim_right_plain": _format_limit_plain(lim_right),
+        "lim_left_latex": _format_limit_tex(lim_left),
+        "lim_right_latex": _format_limit_tex(lim_right),
+        "expected_den": expected_den,
+        "expected_final": expected_final,
+    }
+
+
+def _audit_proof_rigor(
+    steps: list[dict[str, Any]],
+    curr_ast: dict[str, Any],
+    var_name: str,
+    target_str: str,
+    direction: str,
+    initial_indet_code: str,
+    sign_study_passed: bool,
+    squeeze_passed: bool,
+    lang: str = "ar",
+) -> dict[str, Any]:
+    """Audit active derivation path against Moroccan 2BAC National Exam zero-deduction rigor."""
+    shield = classify_indeterminate_form(curr_ast, var_name, target_str, direction)
+    shield_code = shield.get("code", "")
+    is_indet = bool(shield.get("is_indeterminate", False))
+
+    all_guards: list[str] = []
+    trap_steps = 0
+    used_cancel = False
+    used_abs_neg_ok = True
+    justifications_ar: list[str] = []
+    t_low = (target_str or "0").replace("−", "-").strip().lower()
+
+    for s in steps:
+        for g in (s.get("guards") or []):
+            if str(g) not in all_guards:
+                all_guards.append(str(g))
+        lbl = str(s.get("label") or "").lower()
+        if "cancel" in lbl or "اختزال" in lbl or "pair cancel" in lbl:
+            used_cancel = True
+        or_st = (s.get("oracle") or {}).get("status", "")
+        if or_st in ("SIGN_TRAP", "WRONG_MOVE", "ILLEGAL_PARTIAL_LIMIT"):
+            trap_steps += 1
+        if t_low in ("-oo", "-∞") and ("|u| → +u" in str(s.get("label") or "") or "→ +x" in str(s.get("label") or "")):
+            used_abs_neg_ok = False
+
+    # Check 1: Indeterminate form actually lifted (or resolved via Squeeze Theorem)
+    indet_lifted = (not is_indet) or squeeze_passed
+    # Check 2: Zero unresolved trap steps on the active path
+    oracle_clean = trap_steps == 0
+    # Check 3: Denominator sign study completed when k/0±
+    needs_sign = (shield_code == "NEED_SIGN") and (not squeeze_passed)
+    sign_ok = (not needs_sign) or sign_study_passed
+    # Check 4: Domain guard justification recorded when cancellation happened
+    guard_ok = (not used_cancel) or (len(all_guards) > 0)
+    # Check 5: No false |x|=+x at -oo
+    root_sign_ok = used_abs_neg_ok
+
+    def _msg(ar: str, en: str, fr: str) -> str:
+        return ar if lang == "ar" else (fr if lang == "fr" else en)
+
+    checks = [
+        {
+            "id": "indet_lifted",
+            "passed": indet_lifted,
+            "required": True,
+            "title": _msg("رفع الشكل غير المحدد", "Indeterminate Form Lifted", "Forme indéterminée levée"),
+            "detail": _msg(
+                "تم رفع الشكل غير المحدد." if indet_lifted else f"لا يزال الشكل غير المحدد ({shield.get('label', '')}) قائماً! عمّل أو اضرب في المرافق أو اختزل أولاً.",
+                "Form resolved." if indet_lifted else f"Still indeterminate ({shield.get('label', '')})! Transform the expression before evaluating.",
+                "Forme levée." if indet_lifted else f"Encore indéterminée ({shield.get('label', '')}).",
+            ),
+        },
+        {
+            "id": "oracle_clean",
+            "passed": oracle_clean,
+            "required": True,
+            "title": _msg("سلامة كل خطوات المسار", "All Path Steps Valid", "Étapes valides"),
+            "detail": _msg(
+                "جميع الخطوات سليمة ومكافئة." if oracle_clean else f"يوجد {trap_steps} تحوّل خاطئ/فخ على المسار الحالي — تراجع عنه أو صحّحه.",
+                "Zero invalid moves on active path." if oracle_clean else f"{trap_steps} invalid/trap move(s) remain on the active path.",
+                "Aucune erreur sur le chemin." if oracle_clean else f"{trap_steps} étape(s) erronée(s).",
+            ),
+        },
+        {
+            "id": "sign_study",
+            "passed": sign_ok,
+            "required": needs_sign,
+            "title": _msg("دراسة إشارة المقام (0⁺ / 0⁻)", "Denominator Sign Study", "Étude du signe 0±"),
+            "detail": _msg(
+                "تمت دراسة الإشارة." if sign_ok else "الحالة k/0± تتطلب دراسة إشارة المقام (يمين/يسار) قبل إعطاء ∞.",
+                "Sign study verified." if sign_ok else "Case k/0± requires verifying denominator sign (0+/0−).",
+                "Signe vérifié." if sign_ok else "Étude de signe requise pour k/0±.",
+            ),
+        },
+        {
+            "id": "domain_guard",
+            "passed": guard_ok,
+            "required": False,
+            "title": _msg("شرط التعريف عند الاختزال", "Cancellation Guard (x ≠ x₀)", "Condition de simplification"),
+            "detail": _msg(
+                f"شروط مسجّلة: {', '.join(all_guards)}" if all_guards else ("لا يوجد اختزال يتطلب شرطاً." if not used_cancel else "ملاحظة منهجية: اذكر شرط عدم انعدام العامل المختزل."),
+                f"Recorded guards: {', '.join(all_guards)}" if all_guards else "State non-zero factor condition when cancelling.",
+                f"Conditions : {', '.join(all_guards)}" if all_guards else "Précisez la condition non nulle.",
+            ),
+        },
+    ]
+    if t_low in ("-oo", "-∞"):
+        checks.append({
+            "id": "minus_inf_root",
+            "passed": root_sign_ok,
+            "required": False,
+            "title": _msg("إشارة الجذر عند −∞", "Root Sign at −∞", "Signe en −∞"),
+            "detail": _msg(
+                "سليم: مراعاة √(x²) = |x| = −x." if root_sign_ok else "خطأ: عند −∞ يجب كتابة |x| = −x لأن x < 0.",
+                "Valid sign handling at −∞." if root_sign_ok else "Trap: use |x| = −x for x < 0.",
+                "Signe correct en −∞." if root_sign_ok else "Piège : |x| = −x en −∞.",
+            ),
+        })
+
+    if all_guards:
+        justifications_ar.append(f"شرط التعريف عند الاختزال: {', '.join(all_guards)}")
+    if initial_indet_code and initial_indet_code not in ("READY", "ACTIVE", "NEED_SIGN"):
+        justifications_ar.append(f"شكل غير محدد أولي ({initial_indet_code}) تم رفعه جبرياً")
+    if t_low in ("-oo", "-∞") and root_sign_ok:
+        justifications_ar.append("بجوار −∞ لدينا x < 0 ومنه √(x²) = |x| = −x")
+    if sign_study_passed:
+        justifications_ar.append("تمت دراسة إشارة المقام (0⁺ / 0⁻) للوصول إلى النهاية ∞")
+    if squeeze_passed:
+        justifications_ar.append("تم إثبات النهاية بمبرهنة التأطير g(x) ≤ f(x) ≤ h(x)")
+
+    score_20 = 20
+    if not indet_lifted:
+        score_20 -= 10
+    if not oracle_clean:
+        score_20 -= min(8, 4 * trap_steps)
+    if not sign_ok:
+        score_20 -= 4
+    if not guard_ok:
+        score_20 -= 2
+    if not root_sign_ok:
+        score_20 -= 4
+    score_20 = max(0, score_20)
+
+    can_shatter_strict = all(c["passed"] for c in checks if c["required"])
+    return {
+        "can_shatter_strict": can_shatter_strict,
+        "needs_sign_study": needs_sign and (not sign_study_passed),
+        "score_20": score_20,
+        "checks": checks,
+        "guards": all_guards,
+        "justifications_ar": justifications_ar,
+        "shield": localize_shield(shield, lang),
+    }
+
+
 def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     p = params or {}
+    lang = str(p.get("lang") or "ar").lower()
+    if lang not in ("ar", "en", "fr"):
+        lang = "ar"
 
     if method == "ping":
         return {"ok": True, "engine": "euler-cas", "sympy": sp.__version__}
@@ -204,9 +458,9 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
         st = sess["state"]
         ast_state = _limit_ast_state_from_sandbox(st)
         t_str = _target_str_from_state(st["point_kind"], st["point_sympy"])
-        shield = classify_indeterminate_form(ast_state["body"], ast_state["variable"], t_str, ast_state["dir"])
-        options = get_sandbox_options(st)
-        meta = _extract_meta_for_seed(sess["seed"], sess["technique"], int(sess["difficulty"]))
+        shield = localize_shield(classify_indeterminate_form(ast_state["body"], ast_state["variable"], t_str, ast_state["dir"]), lang)
+        options = localize_options(get_sandbox_options(st), lang)
+        meta = _extract_meta_for_seed(sess["seed"], sess["technique"], int(sess["difficulty"]), lang=lang)
         return {"ok": True, "astState": ast_state, "shield": shield, "options": options, "meta": meta}
 
     if method == "create_custom_session":
@@ -218,8 +472,8 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
         st = sess["state"]
         ast_state = _limit_ast_state_from_sandbox(st)
         t_str = _target_str_from_state(st["point_kind"], st["point_sympy"])
-        shield = classify_indeterminate_form(ast_state["body"], ast_state["variable"], t_str, ast_state["dir"])
-        options = get_sandbox_options(st)
+        shield = localize_shield(classify_indeterminate_form(ast_state["body"], ast_state["variable"], t_str, ast_state["dir"]), lang)
+        options = localize_options(get_sandbox_options(st), lang)
         return {
             "ok": True,
             "astState": ast_state,
@@ -243,7 +497,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             str(p.get("target_str") or "0"),
             str(p.get("direction") or "BOTH"),
         )
-        return {"ok": True, "options": get_sandbox_options(st)}
+        return {"ok": True, "options": localize_options(get_sandbox_options(st), lang)}
 
     if method == "verify_oracle":
         res = verify_step_oracle(
@@ -256,7 +510,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             sub_b_ast=p.get("sub_b"),
             is_coord_sub=bool(p.get("is_coord_sub", False)),
         )
-        return {"ok": True, "oracle": res}
+        return {"ok": True, "oracle": localize_oracle(res, lang)}
 
     if method == "classify_shield":
         res = classify_indeterminate_form(
@@ -265,7 +519,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             str(p.get("target_str") or "0"),
             str(p.get("direction") or "BOTH"),
         )
-        return {"ok": True, "shield": res}
+        return {"ok": True, "shield": localize_shield(res, lang)}
 
     if method == "transform_local":
         res = transform_ast_local(
@@ -277,6 +531,8 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             direction=str(p.get("direction") or "BOTH"),
             arg_raw=str(p.get("arg_raw") or ""),
         )
+        res["label"] = localize_text(str(res.get("label") or ""), lang)
+        res["note"] = localize_text(str(res.get("note") or ""), lang)
         return {"ok": True, "result": res}
 
     if method == "apply_global_action":
@@ -294,27 +550,99 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
         new_ast_state = _limit_ast_state_from_sandbox(new_st)
         new_t_str = _target_str_from_state(new_st["point_kind"], new_st["point_sympy"])
         is_coord_sub = action in ("subst", "custom_subst") and new_ast_state["variable"] != var_name
-        shield = classify_indeterminate_form(new_ast_state["body"], new_ast_state["variable"], new_t_str, new_ast_state["dir"])
-        oracle = verify_step_oracle(
-            orig_ast,
-            new_ast_state["body"],
-            new_ast_state["variable"],
-            new_t_str,
-            new_ast_state["dir"],
-            is_coord_sub=is_coord_sub,
+        shield = localize_shield(
+            classify_indeterminate_form(new_ast_state["body"], new_ast_state["variable"], new_t_str, new_ast_state["dir"]),
+            lang,
         )
-        options = get_sandbox_options(new_st)
+        oracle = localize_oracle(
+            verify_step_oracle(
+                orig_ast,
+                new_ast_state["body"],
+                new_ast_state["variable"],
+                new_t_str,
+                new_ast_state["dir"],
+                is_coord_sub=is_coord_sub,
+            ),
+            lang,
+        )
+        options = localize_options(get_sandbox_options(new_st), lang)
         return {
             "ok": True,
             "astState": new_ast_state,
             "shield": shield,
             "oracle": oracle,
             "options": options,
-            "label": str(new_st.get("action_label") or action),
-            "note": str(new_st.get("note") or ""),
+            "label": localize_text(str(new_st.get("action_label") or action), lang),
+            "note": localize_text(str(new_st.get("note") or ""), lang),
             "note_kind": str(new_st.get("note_kind") or "info"),
             "is_coord_sub": is_coord_sub,
         }
+
+    if method == "sign_study_info":
+        info = _compute_sign_study(
+            p["ast"],
+            str(p.get("var_name") or "x"),
+            str(p.get("target_str") or "0"),
+            str(p.get("direction") or "BOTH"),
+        )
+        return {"ok": True, "signStudy": info}
+
+    if method == "verify_sign_study":
+        info = _compute_sign_study(
+            p["ast"],
+            str(p.get("var_name") or "x"),
+            str(p.get("target_str") or "0"),
+            str(p.get("direction") or "BOTH"),
+        )
+        chosen_den = str(p.get("chosen_den") or "")
+        chosen_final = str(p.get("chosen_final") or "")
+        den_ok = chosen_den == info["expected_den"]
+        final_ok = chosen_final == info["expected_final"]
+        passed = bool(den_ok and final_ok)
+        if passed:
+            note = (
+                f"إشارة المقام صحيحة والنتيجة مؤكدة: يسار {info['lim_left_plain']}، يمين {info['lim_right_plain']}."
+                if lang == "ar"
+                else f"Sign study verified! Left = {info['lim_left_plain']}, Right = {info['lim_right_plain']}."
+            )
+            guard = f"sign({info['den_latex']}): L={info['den_sign_left']}, R={info['den_sign_right']}"
+        elif not den_ok:
+            note = (
+                f"خطأ في إشارة المقام! عند الاقتراب من {info['target_str']} إشارة المقام الفعلية هي: يسار {info['den_sign_left']} ويمين {info['den_sign_right']}."
+                if lang == "ar"
+                else f"Wrong denominator sign! Actual signs near {info['target_str']}: left={info['den_sign_left']}, right={info['den_sign_right']}."
+            )
+            guard = ""
+        else:
+            note = (
+                f"إشارة المقام صحيحة لكن النهاية غير مطابقة! تحقّق من قسمة إشارة البسط ({info['num_sign']}) على إشارة المقام."
+                if lang == "ar"
+                else f"Denominator sign is right, check numerator sign ({info['num_sign']}) divided by denominator sign!"
+            )
+            guard = ""
+        return {
+            "ok": True,
+            "passed": passed,
+            "den_ok": den_ok,
+            "final_ok": final_ok,
+            "signStudy": info,
+            "note": note,
+            "guard": guard,
+        }
+
+    if method == "audit_proof":
+        audit = _audit_proof_rigor(
+            steps=list(p.get("steps") or []),
+            curr_ast=p["curr_ast"],
+            var_name=str(p.get("var_name") or "x"),
+            target_str=str(p.get("target_str") or "0"),
+            direction=str(p.get("direction") or "BOTH"),
+            initial_indet_code=str(p.get("initial_indet_code") or ""),
+            sign_study_passed=bool(p.get("sign_study_passed", False)),
+            squeeze_passed=bool(p.get("squeeze_passed", False)),
+            lang=lang,
+        )
+        return {"ok": True, "audit": audit}
 
     if method == "evaluate_limit":
         ast_node = p["ast"]
@@ -325,13 +653,14 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             sp.Symbol("t", real=True) if var_name == "t" else sp.Symbol("x", real=True)
         )
         expr = _eval_clean(ast_to_sympy(ast_node, use_real_root=False))
-        t_low = target_str.replace("−", "-").strip().lower()
-        if t_low in ("+oo", "oo", "∞", "+∞"):
+        t_clean = target_str.replace("−", "-").replace("π", "pi").replace("∞", "oo").strip()
+        t_low = t_clean.lower()
+        if t_low in ("+oo", "oo", "inf", "+inf"):
             pt_kind, pt_sym, side = "+oo", "+oo", "+oo"
-        elif t_low in ("-oo", "-∞"):
+        elif t_low in ("-oo", "-inf"):
             pt_kind, pt_sym, side = "-oo", "-oo", "-oo"
         else:
-            pt_kind, pt_sym = "finite", target_str
+            pt_kind, pt_sym = "finite", t_clean
             side = _dir_to_side(direction)
         pt, d = _sympy_point(pt_kind, pt_sym, side)
         if d == "+-" and pt_kind == "finite":
@@ -347,7 +676,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
                 "latex": rf"\ell^- = {_format_limit_tex(ll)}, \; \ell^+ = {_format_limit_tex(lr)}",
                 "shattered": True,
                 "one_sided": True,
-                "note": f"One-sided limits differ: left = {_format_limit_plain(ll)}, right = {_format_limit_plain(lr)}.",
+                "note": localize_text(f"One-sided limits differ: left = {_format_limit_plain(ll)}, right = {_format_limit_plain(lr)}.", lang),
             }
         val = _real_limit(expr, var, pt, d if d in ("+", "-") else "+")
         if isinstance(val, sp.AccumBounds):
@@ -357,7 +686,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
                 "latex": rf"\left[{_format_limit_tex(val.min)},\; {_format_limit_tex(val.max)}\right]",
                 "shattered": False,
                 "one_sided": False,
-                "note": "Oscillating bounds detected! Use the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x) to resolve it.",
+                "note": localize_text("Oscillating bounds detected! Use the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x) to resolve it.", lang),
             }
         val_plain = _format_limit_plain(val)
         val_tex = _format_limit_tex(val)
@@ -393,6 +722,7 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
             str(p.get("target_str") or "0"),
             str(p.get("direction") or "BOTH"),
         )
+        res["note"] = localize_text(str(res.get("note") or ""), lang)
         return {"ok": True, **res}
 
     if method == "parse_expr":

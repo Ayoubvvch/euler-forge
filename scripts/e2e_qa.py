@@ -81,28 +81,48 @@ def main() -> None:
             bc_txt = page.locator('[data-testid="breadcrumb-bar"]').inner_text()
             print("Breadcrumbs after click:", bc_txt)
 
-            # Click Evaluate button to shatter the Boss Shield
+            # Click Evaluate in Strict Exam Mode on an unresolved 0/0 form -> MUST open Proof Audit modal!
             page.locator('[data-testid="btn-evaluate"]').click()
-            page.wait_for_selector('[data-testid="victory-banner"]', timeout=10000)
-            page.wait_for_timeout(500)
-            print("Victory banner appeared!")
+            page.wait_for_selector('[data-testid="proof-audit-modal"]', timeout=10000)
+            page.wait_for_timeout(350)
+            page.screenshot(path=str(SHOT_DIR / "02_strict_audit_modal.png"))
+            print("Strict Mode Proof Audit modal blocked unresolved 0/0!")
 
-            # Switch to Squeeze tab & load a squeeze classic from Vault
+            # Free Peek works without shattering ranked victory
+            page.locator('[data-testid="btn-free-peek"]').click()
+            page.wait_for_selector('[data-testid="victory-banner"]', timeout=10000)
+            page.wait_for_timeout(350)
+            print("Free Peek banner appeared!")
+
+            # Verify Arabic hints inside Vault tab
             page.locator('[data-testid="tab-vault"]').click()
-            page.wait_for_timeout(300)
+            page.wait_for_timeout(350)
             page.screenshot(path=str(SHOT_DIR / "02_vault_victory.png"))
 
-            # Open Custom Limit Studio and capture Screenshot 3
+            # Test Sign Study modal (k/0±) via Custom Limit Studio: 1/(x - 2) at 2
             page.locator('[data-testid="btn-custom-limit"]').click()
             page.wait_for_selector('[data-testid="custom-limit-modal"]', timeout=5000)
-            page.wait_for_timeout(600)
+            page.locator('[data-testid="custom-expr-input"]').fill("1/(x - 2)")
+            page.locator('[data-testid="custom-limit-modal"] input[type="text"]').nth(1).fill("2")
+            page.wait_for_timeout(450)
             page.screenshot(path=str(SHOT_DIR / "03_custom_modal.png"))
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(200)
+            page.locator('[data-testid="custom-limit-modal"] button.tool-btn.green').click()
+            page.wait_for_timeout(700)
+
+            page.locator('[data-testid="btn-evaluate"]').click()
+            page.wait_for_selector('[data-testid="sign-study-modal"]', timeout=10000)
+            page.wait_for_timeout(300)
+            page.screenshot(path=str(SHOT_DIR / "05_sign_study_modal.png"))
+            page.locator('[data-testid="sign-den-split"]').click()
+            page.locator('[data-testid="sign-lim-split"]').click()
+            page.locator('[data-testid="btn-verify-sign-study"]').click()
+            page.wait_for_selector('[data-testid="victory-banner"]', timeout=10000)
+            page.wait_for_timeout(400)
+            print("Sign Study k/0± verified & shattered!")
 
             # Switch to English & verify LTR layout
             page.locator('[data-testid="btn-lang-toggle"]').click()
-            page.wait_for_timeout(300)
+            page.wait_for_timeout(400)
             dir_attr = page.evaluate("document.documentElement.dir")
             assert dir_attr == "ltr", f"Expected ltr after toggle, got {dir_attr}"
             page.screenshot(path=str(SHOT_DIR / "04_english_ltr.png"))

@@ -43,7 +43,9 @@ export function MasteryDrawer({
           </div>
           <div className="mastery-tile">
             <strong style={{ fontSize: 20, color: 'var(--teal)' }}>{progress.pureSoloCount}</strong>
-            <span style={{ fontSize: 11, color: 'var(--text-sec)' }}>{strings.pureSolo}</span>
+            <span style={{ fontSize: 11, color: 'var(--text-sec)' }}>
+              {strings.pureSolo} ({progress.perfect20Count ?? 0} ★20/20)
+            </span>
           </div>
           <div className="mastery-tile">
             <ShieldAlert size={16} color="var(--red)" />

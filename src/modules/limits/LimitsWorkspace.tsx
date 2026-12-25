@@ -14,6 +14,8 @@ import {
   AlertTriangle,
   Info,
   CheckCircle2,
+  ShieldCheck,
+  ShieldOff,
 } from 'lucide-react';
 import { targetSympyString } from '../../core/ast/katex';
 import {
@@ -35,9 +37,11 @@ import type {
   MicroscopeData,
   NodeProbe,
   OracleVerdict,
+  ProofAuditResult,
   SandboxOptions,
   SessionMeta,
   ShieldState,
+  SignStudyInfo,
 } from '../../core/ast/types';
 import { synthFx } from '../../core/audio/synthFx';
 import { casRpc } from '../../core/cas/bridge';
@@ -54,6 +58,7 @@ import {
 import {
   createDag,
   forkFromRoot,
+  getPathToNode,
   jumpToNode,
   pushStep,
   redoDag,
@@ -68,6 +73,8 @@ import { DerivationTree } from './components/DerivationTree';
 import { MasteryDrawer } from './components/MasteryDrawer';
 import { MathStage } from './components/MathStage';
 import { MicroscopePanel } from './components/MicroscopePanel';
+import { ProofAuditModal } from './components/ProofAuditPanel';
+import { SignStudyModal } from './components/SignStudyModal';
 import type { WataniyatBossItem } from './wataniyatBank';
 
 interface LimitsWorkspaceProps {
@@ -126,6 +133,14 @@ export function LimitsWorkspace({
   const [seedInput, setSeedInput] = useState('');
   const [externalPopover, setExternalPopover] = useState<{ kind: PopoverKind; nodeId?: string } | null>(null);
 
+  // v1.1 Strict Mode, Sign Study & Proof Audit state
+  const [signStudyPassed, setSignStudyPassed] = useState(false);
+  const [squeezePassed, setSqueezePassed] = useState(false);
+  const [signStudyModal, setSignStudyModal] = useState<SignStudyInfo | null>(null);
+  const [auditModal, setAuditModal] = useState<ProofAuditResult | null>(null);
+  const [lastAudit, setLastAudit] = useState<ProofAuditResult | null>(null);
+  const [lastSolvedRanked, setLastSolvedRanked] = useState(true);
+
   // Squeeze & Reveal state
   const [lowerRaw, setLowerRaw] = useState('');
   const [upperRaw, setUpperRaw] = useState('');
@@ -162,6 +177,7 @@ export function LimitsWorkspace({
           var_name: currAst.variable,
           target_str: tStr,
           direction: currAst.dir,
+          lang,
         }),
         casRpc<{ ok: boolean; probes: Record<string, NodeProbe> }>('probe_nodes', {
           ast: currAst.body,
@@ -183,7 +199,7 @@ export function LimitsWorkspace({
       if (prRes.status === 'fulfilled') setProbes(prRes.value.probes || {});
       if (micRes.status === 'fulfilled') setMicroscope({ table: micRes.value.table, plot: micRes.value.plot });
     },
-    [lowerRaw, upperRaw]
+    [lowerRaw, upperRaw, lang]
   );
 
   const startSession = useCallback(
@@ -195,6 +211,12 @@ export function LimitsWorkspace({
       setSqueezeResult(null);
       setRevealData(null);
       setUsedReveal(false);
+      setSignStudyPassed(false);
+      setSqueezePassed(false);
+      setSignStudyModal(null);
+      setAuditModal(null);
+      setLastAudit(null);
+      setLastSolvedRanked(true);
       setLowerRaw('');
       setUpperRaw('');
       try {
@@ -208,6 +230,7 @@ export function LimitsWorkspace({
           technique: tech,
           difficulty: diff,
           seed: explicitSeed || undefined,
+          lang,
         });
         const newDag = createDag(res.astState, res.shield, res.meta.seed === 'CUSTOM' ? 'Start' : res.meta.seed, res.shield.form_summary);
         setDag(newDag);
@@ -242,6 +265,12 @@ export function LimitsWorkspace({
       setSqueezeResult(null);
       setRevealData(null);
       setUsedReveal(false);
+      setSignStudyPassed(false);
+      setSqueezePassed(false);
+      setSignStudyModal(null);
+      setAuditModal(null);
+      setLastAudit(null);
+      setLastSolvedRanked(true);
       const low = suggestedSqueeze?.lower ?? '';
       const up = suggestedSqueeze?.upper ?? '';
       setLowerRaw(low);
@@ -254,7 +283,7 @@ export function LimitsWorkspace({
           shield: ShieldState;
           options: SandboxOptions;
           meta: SessionMeta;
-        }>('create_custom_session', { expr_raw, var_name, point_raw, side });
+        }>('create_custom_session', { expr_raw, var_name, point_raw, side, lang });
         setDag(createDag(res.astState, res.shield, 'Custom', res.shield.form_summary));
         setMeta(res.meta);
         setOptions(res.options);
@@ -277,6 +306,13 @@ export function LimitsWorkspace({
     void startSession('poly_factor', 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Refresh localized options when UI language switches
+  useEffect(() => {
+    if (!rootNode || !curAst) return;
+    void refreshSideTelemetry(rootNode.astState, curAst);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
 
   // Re-fetch microscope curves when squeeze bounds change (debounced)
   useEffect(() => {
@@ -315,12 +351,14 @@ export function LimitsWorkspace({
             direction: nextAst.dir,
             sub_a: subA,
             sub_b: subB,
+            lang,
           }),
           casRpc<{ ok: boolean; shield: ShieldState }>('classify_shield', {
             ast: newBody,
             var_name: nextAst.variable,
             target_str: tStr,
             direction: nextAst.dir,
+            lang,
           }),
         ]);
 
@@ -381,6 +419,7 @@ export function LimitsWorkspace({
           var_name: curAst.variable,
           target_str: tStr,
           direction: curAst.dir,
+          lang,
         });
 
         const isTrap =
@@ -485,6 +524,7 @@ export function LimitsWorkspace({
           target_str: tStr,
           direction: curAst.dir,
           arg_raw: arg,
+          lang,
         });
         const r = res.result;
         if (r.note_kind === 'trap') {
@@ -501,7 +541,7 @@ export function LimitsWorkspace({
         setBusy(false);
       }
     },
-    [dag, curAst, rootNode, commitLocalAst, progress, onUpdateProgress, meta?.technique, technique]
+    [dag, curAst, rootNode, commitLocalAst, progress, onUpdateProgress, meta?.technique, technique, lang]
   );
 
   const handleDragMove = useCallback(
@@ -567,58 +607,177 @@ export function LimitsWorkspace({
     await commitLocalAst(res.expr, 'Pair Cancel', [res.guard], undefined, undefined, `Cancelled (${res.guard})`);
   }, [curAst, pairIds, commitLocalAst]);
 
+  const finalizeEvaluation = useCallback(
+    async (ranked: boolean, auditObj: ProofAuditResult | null, overrideSignPassed = signStudyPassed) => {
+      if (!dag || !curAst) return;
+      setBusy(true);
+      try {
+        const res = await casRpc<{
+          ok: boolean;
+          value: string;
+          latex: string;
+          shattered: boolean;
+          note: string;
+        }>('evaluate_limit', {
+          ast: curAst.body,
+          var_name: curAst.variable,
+          target_str: targetSympyString(curAst),
+          direction: curAst.dir,
+          lang,
+        });
+
+        if (res.shattered) {
+          setLastSolvedRanked(ranked);
+          if (auditObj) setLastAudit(auditObj);
+          if (ranked) {
+            synthFx.playShatter();
+            setShatterSeq((s) => s + 1);
+            const stepsCount = Object.keys(dag.nodes).length;
+            const isPerfect = (auditObj?.score_20 ?? 0) === 20;
+            onUpdateProgress(
+              recordBossVictory(progress, meta?.technique || technique, stepsCount, usedReveal, isPerfect)
+            );
+          } else {
+            synthFx.playSelect();
+          }
+          const nextDag = pushStep(dag, {
+            astState: curAst,
+            label: ranked
+              ? overrideSignPassed
+                ? 'Evaluate + Sign ✓'
+                : 'Evaluate ✓'
+              : strings.peekBannerTitle,
+            note: res.note,
+            noteKind: ranked ? 'ok' : 'info',
+            shield: {
+              code: 'READY',
+              label: `✓ ${res.value}`,
+              form_badge: `✓ ${res.value}`,
+              form_status: 'resolved',
+              form_summary: ranked ? res.note : strings.peekBannerTitle,
+              is_indeterminate: false,
+              is_ready: true,
+              eval_value: res.value,
+            },
+            isSolved: true,
+            solvedValue: res.latex,
+          });
+          setDag(nextDag);
+          setFeedback({
+            text: ranked ? res.note : `${strings.peekBannerTitle} — ${res.note}`,
+            kind: ranked ? 'ok' : 'info',
+          });
+        } else {
+          synthFx.playTrap();
+          setFeedback({ text: res.note, kind: 'warn' });
+        }
+      } catch (err) {
+        setFeedback({ text: err instanceof Error ? err.message : 'Evaluation failed', kind: 'warn' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [dag, curAst, progress, onUpdateProgress, meta?.technique, technique, usedReveal, lang, signStudyPassed, strings.peekBannerTitle]
+  );
+
   const handleEvaluate = useCallback(async () => {
     if (!dag || !curAst) return;
     setBusy(true);
     try {
-      const res = await casRpc<{
-        ok: boolean;
-        value: string;
-        latex: string;
-        shattered: boolean;
-        note: string;
-      }>('evaluate_limit', {
-        ast: curAst.body,
+      const pathSteps = getPathToNode(dag).map((n) => ({
+        label: n.label,
+        guards: n.domainGuards,
+        oracle: n.oracle,
+      }));
+      const tStr = targetSympyString(curAst);
+      const audRes = await casRpc<{ ok: boolean; audit: ProofAuditResult }>('audit_proof', {
+        steps: pathSteps,
+        curr_ast: curAst.body,
         var_name: curAst.variable,
-        target_str: targetSympyString(curAst),
+        target_str: tStr,
         direction: curAst.dir,
+        initial_indet_code: rootNode?.shield?.code || '',
+        sign_study_passed: signStudyPassed,
+        squeeze_passed: squeezePassed,
+        lang,
       });
+      const audit = audRes.audit;
+      setLastAudit(audit);
 
-      if (res.shattered) {
-        synthFx.playShatter();
-        setShatterSeq((s) => s + 1);
-        const stepsCount = Object.keys(dag.nodes).length;
-        onUpdateProgress(recordBossVictory(progress, meta?.technique || technique, stepsCount, usedReveal));
-        const nextDag = pushStep(dag, {
-          astState: curAst,
-          label: 'Evaluate ✓',
-          note: res.note,
-          noteKind: 'ok',
-          shield: {
-            code: 'READY',
-            label: `✓ ${res.value}`,
-            form_badge: `✓ ${res.value}`,
-            form_status: 'resolved',
-            form_summary: res.note,
-            is_indeterminate: false,
-            is_ready: true,
-            eval_value: res.value,
-          },
-          isSolved: true,
-          solvedValue: res.latex,
-        });
-        setDag(nextDag);
-        setFeedback({ text: res.note, kind: 'ok' });
-      } else {
-        synthFx.playTrap();
-        setFeedback({ text: res.note, kind: 'warn' });
+      if (progress.strictMode) {
+        if (audit.needs_sign_study) {
+          const sInfo = await casRpc<{ ok: boolean; signStudy: SignStudyInfo }>('sign_study_info', {
+            ast: curAst.body,
+            var_name: curAst.variable,
+            target_str: tStr,
+            direction: curAst.dir,
+            lang,
+          });
+          setBusy(false);
+          setSignStudyModal(sInfo.signStudy);
+          return;
+        }
+        if (!audit.can_shatter_strict) {
+          synthFx.playTrap();
+          setBusy(false);
+          setAuditModal(audit);
+          setFeedback({ text: strings.auditBlockedNote, kind: 'trap' });
+          return;
+        }
       }
+      await finalizeEvaluation(audit.can_shatter_strict, audit);
     } catch (err) {
       setFeedback({ text: err instanceof Error ? err.message : 'Evaluation failed', kind: 'warn' });
-    } finally {
       setBusy(false);
     }
-  }, [dag, curAst, progress, onUpdateProgress, meta?.technique, technique, usedReveal]);
+  }, [dag, curAst, rootNode?.shield?.code, signStudyPassed, squeezePassed, lang, progress.strictMode, strings.auditBlockedNote, finalizeEvaluation]);
+
+  const handleVerifySignStudy = useCallback(
+    async (chosenDen: string, chosenFinal: string) => {
+      if (!dag || !curAst) return { passed: false, note: 'No active limit.' };
+      const tStr = targetSympyString(curAst);
+      const res = await casRpc<{
+        ok: boolean;
+        passed: boolean;
+        note: string;
+        guard: string;
+      }>('verify_sign_study', {
+        ast: curAst.body,
+        var_name: curAst.variable,
+        target_str: tStr,
+        direction: curAst.dir,
+        chosen_den: chosenDen,
+        chosen_final: chosenFinal,
+        lang,
+      });
+      if (res.passed) {
+        setSignStudyPassed(true);
+        setSignStudyModal(null);
+        const pathSteps = getPathToNode(dag).map((n) => ({
+          label: n.label,
+          guards: res.guard ? [...n.domainGuards, res.guard] : n.domainGuards,
+          oracle: n.oracle,
+        }));
+        const audRes = await casRpc<{ ok: boolean; audit: ProofAuditResult }>('audit_proof', {
+          steps: pathSteps,
+          curr_ast: curAst.body,
+          var_name: curAst.variable,
+          target_str: tStr,
+          direction: curAst.dir,
+          initial_indet_code: rootNode?.shield?.code || '',
+          sign_study_passed: true,
+          squeeze_passed: squeezePassed,
+          lang,
+        });
+        await finalizeEvaluation(true, audRes.audit, true);
+      } else {
+        synthFx.playTrap();
+        onUpdateProgress(recordTrapCaught(progress, meta?.technique || technique));
+      }
+      return { passed: res.passed, note: res.note };
+    },
+    [dag, curAst, lang, rootNode?.shield?.code, squeezePassed, finalizeEvaluation, onUpdateProgress, progress, meta?.technique, technique]
+  );
 
   const handleVerifySqueeze = useCallback(async () => {
     if (!dag || !curAst) return;
@@ -639,12 +798,15 @@ export function LimitsWorkspace({
         var_name: curAst.variable,
         target_str: targetSympyString(curAst),
         direction: curAst.dir,
+        lang,
       });
       setSqueezeResult(res);
       if (res.shattered) {
+        setSqueezePassed(true);
+        setLastSolvedRanked(true);
         synthFx.playShatter();
         setShatterSeq((s) => s + 1);
-        onUpdateProgress(recordBossVictory(progress, meta?.technique || technique, Object.keys(dag.nodes).length, usedReveal));
+        onUpdateProgress(recordBossVictory(progress, meta?.technique || technique, Object.keys(dag.nodes).length, usedReveal, true));
         setDag(
           pushStep(dag, {
             astState: curAst,
@@ -665,7 +827,7 @@ export function LimitsWorkspace({
     } finally {
       setBusy(false);
     }
-  }, [dag, curAst, lowerRaw, upperRaw, progress, onUpdateProgress, meta?.technique, technique, usedReveal]);
+  }, [dag, curAst, lowerRaw, upperRaw, progress, onUpdateProgress, meta?.technique, technique, usedReveal, lang]);
 
   const handleRequestReveal = useCallback(async () => {
     if (!curAst) return;
@@ -683,6 +845,7 @@ export function LimitsWorkspace({
         var_name: curAst.variable,
         target_str: targetSympyString(curAst),
         direction: curAst.dir,
+        lang,
       });
       setRevealData(res);
     } catch {
@@ -716,6 +879,8 @@ export function LimitsWorkspace({
         setShowMastery(false);
         setShowSeedModal(false);
         setShowShortcuts(false);
+        setSignStudyModal(null);
+        setAuditModal(null);
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -824,6 +989,22 @@ export function LimitsWorkspace({
         <div className="top-group">
           <button
             type="button"
+            className={`ctrl-btn ${progress.strictMode ? 'active' : ''}`}
+            style={progress.strictMode ? { borderColor: 'rgba(251,191,36,0.55)', color: 'var(--amber)', background: 'var(--amber-soft)' } : undefined}
+            data-testid="btn-strict-toggle"
+            onClick={() => {
+              const next = { ...progress, strictMode: !progress.strictMode };
+              saveProgress(next);
+              onUpdateProgress(next);
+            }}
+            title={progress.strictMode ? strings.strictModeOn : strings.strictModeOff}
+          >
+            {progress.strictMode ? <ShieldCheck size={13} /> : <ShieldOff size={13} />}
+            {progress.strictMode ? strings.strictModeOn : strings.strictModeOff}
+          </button>
+
+          <button
+            type="button"
             className={`ctrl-btn ${progress.xrayEnabled ? 'active' : ''}`}
             onClick={() => {
               const next = { ...progress, xrayEnabled: !progress.xrayEnabled };
@@ -899,6 +1080,7 @@ export function LimitsWorkspace({
           {/* Left: Derivation Tree */}
           <DerivationTree
             dag={dag}
+            justifications={lastAudit?.justifications_ar ?? []}
             strings={strings}
             onUndo={() => setDag((d) => (d ? undoDag(d) : d))}
             onRedo={() => setDag((d) => (d ? redoDag(d) : d))}
@@ -926,6 +1108,8 @@ export function LimitsWorkspace({
               xrayEnabled={progress.xrayEnabled}
               probes={probes}
               solvedValue={solvedValue}
+              solvedScore20={lastSolvedRanked ? (lastAudit?.score_20 ?? null) : null}
+              solvedRanked={lastSolvedRanked}
               slashEvent={slashEvent}
               strings={strings}
               onSelectNode={handleSelectNode}
@@ -1019,6 +1203,26 @@ export function LimitsWorkspace({
           onClose={() => setShowMastery(false)}
           onLoadCustom={(c: SavedCustomLimit) => void loadCustomSession(c.expr_raw, c.var_name, c.point_raw, c.side)}
           onDeleteCustom={(id) => onUpdateProgress(deleteCustomLimit(progress, id))}
+        />
+      )}
+
+      {/* v1.1 Sign Study Modal (k/0±) */}
+      {signStudyModal && (
+        <SignStudyModal
+          info={signStudyModal}
+          strings={strings}
+          onClose={() => setSignStudyModal(null)}
+          onVerify={handleVerifySignStudy}
+        />
+      )}
+
+      {/* v1.1 Proof Audit Modal (Strict Mode Gate) */}
+      {auditModal && (
+        <ProofAuditModal
+          audit={auditModal}
+          strings={strings}
+          onClose={() => setAuditModal(null)}
+          onFreePeek={() => void finalizeEvaluation(false, auditModal)}
         />
       )}
 

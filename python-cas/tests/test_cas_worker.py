@@ -208,6 +208,82 @@ class TestCasWorker(unittest.TestCase):
         self.assertTrue(rev["ok"])
         self.assertTrue(rev["answer_latex"])
 
+    def test_v11_localization_sign_study_and_audit(self) -> None:
+        # Arabic hints & options localization
+        r_ar = dispatch_rpc("create_session", {"technique": "poly_factor", "difficulty": 1, "lang": "ar"})
+        self.assertTrue(r_ar["ok"])
+        self.assertTrue(r_ar["meta"]["strategy_hints"])
+        self.assertIn("الفحص الأول", r_ar["meta"]["strategy_hints"][0])
+        self.assertIn("تعميل", r_ar["options"]["factor_options"][0]["label"])
+
+        # Sign study for k/0±: 1/(x-2) at x -> 2 (split: left -oo, right +oo)
+        s_cust = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "1/(x - 2)", "var_name": "x", "point_raw": "2", "side": "both", "lang": "ar"},
+        )
+        body = s_cust["astState"]["body"]
+        self.assertEqual(s_cust["shield"]["code"], "NEED_SIGN")
+
+        info = dispatch_rpc("sign_study_info", {"ast": body, "var_name": "x", "target_str": "2", "direction": "BOTH", "lang": "ar"})
+        self.assertTrue(info["ok"])
+        self.assertEqual(info["signStudy"]["den_sign_left"], "0-")
+        self.assertEqual(info["signStudy"]["den_sign_right"], "0+")
+        self.assertEqual(info["signStudy"]["expected_final"], "split")
+
+        bad = dispatch_rpc(
+            "verify_sign_study",
+            {"ast": body, "var_name": "x", "target_str": "2", "direction": "BOTH", "chosen_den": "0+", "chosen_final": "+oo", "lang": "ar"},
+        )
+        self.assertFalse(bad["passed"])
+
+        good = dispatch_rpc(
+            "verify_sign_study",
+            {"ast": body, "var_name": "x", "target_str": "2", "direction": "BOTH", "chosen_den": "split", "chosen_final": "split", "lang": "ar"},
+        )
+        self.assertTrue(good["passed"])
+
+        # Audit blocks indeterminate 0/0 in strict mode
+        z_cust = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "(x^2 - 4)/(x - 2)", "var_name": "x", "point_raw": "2", "side": "both", "lang": "ar"},
+        )
+        aud_block = dispatch_rpc(
+            "audit_proof",
+            {
+                "steps": [{"label": "Start", "guards": [], "oracle": None}],
+                "curr_ast": z_cust["astState"]["body"],
+                "var_name": "x",
+                "target_str": "2",
+                "direction": "BOTH",
+                "initial_indet_code": "0/0",
+                "sign_study_passed": False,
+                "squeeze_passed": False,
+                "lang": "ar",
+            },
+        )["audit"]
+        self.assertFalse(aud_block["can_shatter_strict"])
+        self.assertLess(aud_block["score_20"], 20)
+
+        # Audit allows shattered resolved expression with guard -> 20/20
+        res_ast = dispatch_rpc("parse_expr", {"raw": "x + 2", "var_name": "x"})["ast"]
+        aud_ok = dispatch_rpc(
+            "audit_proof",
+            {
+                "steps": [{"label": "Cancel", "guards": ["x-2≠0"], "oracle": {"status": "POINTWISE_EXACT"}}],
+                "curr_ast": res_ast,
+                "var_name": "x",
+                "target_str": "2",
+                "direction": "BOTH",
+                "initial_indet_code": "0/0",
+                "sign_study_passed": False,
+                "squeeze_passed": False,
+                "lang": "ar",
+            },
+        )["audit"]
+        self.assertTrue(aud_ok["can_shatter_strict"])
+        self.assertEqual(aud_ok["score_20"], 20)
+        self.assertGreaterEqual(len(aud_ok["justifications_ar"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

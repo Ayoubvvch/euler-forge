@@ -21,6 +21,7 @@ import type { I18nStrings } from '../../../ui/i18n';
 
 interface DerivationTreeProps {
   dag: DerivationDagState;
+  justifications?: string[];
   strings: I18nStrings;
   onUndo: () => void;
   onRedo: () => void;
@@ -52,6 +53,7 @@ function flattenDag(dag: DerivationDagState): FlatTreeItem[] {
 
 export function DerivationTree({
   dag,
+  justifications = [],
   strings,
   onUndo,
   onRedo,
@@ -67,7 +69,10 @@ export function DerivationTree({
   const canRedo = (curNode?.childrenIds?.length ?? 0) > 0;
 
   async function handleCopy(mode: 'tex' | 'md') {
-    const txt = mode === 'tex' ? exportPathLatex(dag) : exportPathMarkdown(dag);
+    const txt =
+      mode === 'tex'
+        ? exportPathLatex(dag, dag.currentId, justifications)
+        : exportPathMarkdown(dag, dag.currentId, justifications);
     try {
       await navigator.clipboard.writeText(txt);
     } catch {

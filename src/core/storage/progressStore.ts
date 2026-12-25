@@ -22,8 +22,10 @@ export interface EulerProgressData {
   lang: AppLang;
   soundEnabled: boolean;
   xrayEnabled: boolean;
+  strictMode: boolean;
   totalShattered: number;
   pureSoloCount: number;
+  perfect20Count: number;
   trapsImmunity: number;
   streak: number;
   bestStreak: number;
@@ -62,8 +64,10 @@ export function createDefaultProgress(): EulerProgressData {
     lang: 'ar',
     soundEnabled: true,
     xrayEnabled: true,
+    strictMode: true,
     totalShattered: 0,
     pureSoloCount: 0,
+    perfect20Count: 0,
     trapsImmunity: 0,
     streak: 0,
     bestStreak: 0,
@@ -103,7 +107,8 @@ export function recordBossVictory(
   data: EulerProgressData,
   technique: string,
   steps: number,
-  usedReveal: boolean
+  usedReveal: boolean,
+  isPerfect20 = false
 ): EulerProgressData {
   const prevTech = data.byTechnique[technique] ?? { ...DEFAULT_STATS };
   const nextTech: TechniqueStats = {
@@ -118,6 +123,7 @@ export function recordBossVictory(
     ...data,
     totalShattered: data.totalShattered + 1,
     pureSoloCount: data.pureSoloCount + (usedReveal ? 0 : 1),
+    perfect20Count: (data.perfect20Count ?? 0) + (isPerfect20 && !usedReveal ? 1 : 0),
     streak,
     bestStreak: Math.max(data.bestStreak, streak),
     byTechnique: {

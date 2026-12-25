@@ -382,7 +382,7 @@ def sympy_to_ast(expr: sp.Expr, id_prefix: str = "s") -> dict[str, Any]:
                     if a.exp == -1:
                         den_items.append(a.base)
                     else:
-                        den_items.append(sp.Pow(a.base, -a.exp, evaluate=False))
+                        den_items.append(sp.Pow(a.base, -a.exp, evaluate=True))
                 elif a != sp.Integer(1):
                     num_items.append(a)
 
@@ -430,6 +430,8 @@ def sympy_to_ast(expr: sp.Expr, id_prefix: str = "s") -> dict[str, Any]:
 
         if isinstance(node, sp.Pow):
             base, exp = node.base, node.exp
+            if exp == sp.Integer(1):
+                return _conv(base)
             if base == sp.E:
                 return {"type": "Pow", "id": next_id(), "base": {"type": "Sym", "id": next_id(), "name": "e", "originIds": []}, "exp": _conv(exp), "originIds": []}
             if isinstance(exp, sp.Rational):

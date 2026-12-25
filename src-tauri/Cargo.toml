@@ -1,6 +1,6 @@
 [package]
 name = "euler-forge"
-version = "1.0.0"
+version = "1.1.0"
 description = "Euler Forge — 100% Offline Windows 11 Mathematical Sandbox Game"
 authors = ["Ayoub"]
 edition = "2021"

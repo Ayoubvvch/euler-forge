@@ -96,6 +96,25 @@ export interface I18nStrings {
   scopeDen: string;
   presets: string;
   customExpr: string;
+  strictModeOn: string;
+  strictModeOff: string;
+  freePeek: string;
+  auditTitle: string;
+  auditBlockedNote: string;
+  signStudyTitle: string;
+  signStudySubtitle: string;
+  chooseDenSign: string;
+  chooseFinalLimit: string;
+  verifySignBtn: string;
+  denZeroPlus: string;
+  denZeroMinus: string;
+  denSplit: string;
+  limPosInf: string;
+  limNegInf: string;
+  limSplit: string;
+  perfect20: string;
+  peekBannerTitle: string;
+  continueTraining: string;
 }
 
 const AR: I18nStrings = {
@@ -208,6 +227,25 @@ const AR: I18nStrings = {
   scopeDen: 'المقام',
   presets: 'اقتراحات ذكية',
   customExpr: 'عبارة مخصصة',
+  strictModeOn: 'تحدي صارم',
+  strictModeOff: 'وضع حر',
+  freePeek: 'معاينة حرة (دون احتساب)',
+  auditTitle: 'تدقيق البرهان (معيار الوطني 20/20)',
+  auditBlockedNote: 'في وضع التحدي الصارم لا يُحطّم الدرع إلا بعد رفع الشكل غير المحدد وسلامة كل الخطوات.',
+  signStudyTitle: 'دراسة إشارة المقام (k / 0±)',
+  signStudySubtitle: 'حدّد إشارة المقام بجوار نقطة النهاية ثم استنتج النهاية الموافقة.',
+  chooseDenSign: 'إشارة المقام بجوار النقطة',
+  chooseFinalLimit: 'النهاية الناتجة',
+  verifySignBtn: 'تحقّق وحطّم الدرع',
+  denZeroPlus: '0⁺ (موجب)',
+  denZeroMinus: '0⁻ (سالب)',
+  denSplit: 'يسار ≠ يمين (0⁻ / 0⁺)',
+  limPosInf: '+∞',
+  limNegInf: '−∞',
+  limSplit: 'مختلفتان (L⁻ ≠ L⁺)',
+  perfect20: 'علامة كاملة 20/20',
+  peekBannerTitle: 'معاينة حرة (لم يُحتسب فوزاً)',
+  continueTraining: 'أكمل الحل',
   nodeActions: {
     commute_left: '← تقديم',
     commute_right: 'تأخير →',
@@ -358,6 +396,25 @@ const EN: I18nStrings = {
   scopeDen: 'Denominator',
   presets: 'Smart Presets',
   customExpr: 'Custom Expression',
+  strictModeOn: 'Strict Exam',
+  strictModeOff: 'Free Sandbox',
+  freePeek: 'Free Peek (unranked)',
+  auditTitle: 'Proof Audit (20/20 Rigor Rubric)',
+  auditBlockedNote: 'In Strict Exam Mode, the Boss Shield only shatters after lifting the indeterminate form with valid steps.',
+  signStudyTitle: 'Denominator Sign Study (k / 0±)',
+  signStudySubtitle: 'Determine the denominator sign near the target point, then pick the resulting limit.',
+  chooseDenSign: 'Denominator sign near target',
+  chooseFinalLimit: 'Resulting limit',
+  verifySignBtn: 'Verify & Shatter Shield',
+  denZeroPlus: '0⁺ (positive)',
+  denZeroMinus: '0⁻ (negative)',
+  denSplit: 'Split (left ≠ right)',
+  limPosInf: '+∞',
+  limNegInf: '−∞',
+  limSplit: 'Split (L⁻ ≠ L⁺)',
+  perfect20: 'Perfect 20/20',
+  peekBannerTitle: 'Free Peek (not ranked)',
+  continueTraining: 'Continue Solving',
   nodeActions: {
     commute_left: '← Move',
     commute_right: 'Move →',

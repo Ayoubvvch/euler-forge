@@ -146,7 +146,11 @@ export function getPathToNode(dag: DerivationDagState, nodeId: string = dag.curr
   return path.reverse();
 }
 
-export function exportPathLatex(dag: DerivationDagState, nodeId: string = dag.currentId): string {
+export function exportPathLatex(
+  dag: DerivationDagState,
+  nodeId: string = dag.currentId,
+  justifications: string[] = []
+): string {
   const path = getPathToNode(dag, nodeId);
   const lines = path.map((n, i) => {
     const math = limitStateToCleanKaTeX(n.astState);
@@ -157,16 +161,28 @@ export function exportPathLatex(dag: DerivationDagState, nodeId: string = dag.cu
   if (last?.isSolved && last.solvedValue) {
     lines.push(`= ${last.solvedValue}`);
   }
-  return `\\begin{aligned}\n${lines.join(' \\\\\n')}\n\\end{aligned}`;
+  const justBlock =
+    justifications.length > 0
+      ? `\n% Justifications:\n${justifications.map((j) => `% - ${j}`).join('\n')}`
+      : '';
+  return `\\begin{aligned}\n${lines.join(' \\\\\n')}\n\\end{aligned}${justBlock}`;
 }
 
-export function exportPathMarkdown(dag: DerivationDagState, nodeId: string = dag.currentId): string {
+export function exportPathMarkdown(
+  dag: DerivationDagState,
+  nodeId: string = dag.currentId,
+  justifications: string[] = []
+): string {
   const path = getPathToNode(dag, nodeId);
   const lines = path.map((n, i) => {
     const prefix = i === 0 ? 'Start' : `Step ${i} (${n.label})`;
     const badge = n.oracle ? ` [${n.oracle.badge}]` : '';
     return `- **${prefix}**${badge}: $${limitStateToCleanKaTeX(n.astState)}$${n.note ? ` — ${n.note}` : ''}`;
   });
+  if (justifications.length > 0) {
+    lines.push('', '**التبريرات المنهجية (2BAC):**');
+    justifications.forEach((j) => lines.push(`- ${j}`));
+  }
   const last = path[path.length - 1];
   if (last?.isSolved && last.solvedValue) {
     lines.push(`\n**Final Answer:** $${last.solvedValue}$`);

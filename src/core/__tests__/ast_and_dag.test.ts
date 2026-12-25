@@ -156,8 +156,9 @@ describe('Euler Forge Core AST & Drag Engine', () => {
     dag = redoDag(dag);
     expect(dag.nodes[dag.currentId].label).toBe('Branch B');
 
-    const latex = exportPathLatex(dag, branchAId);
+    const latex = exportPathLatex(dag, branchAId, ['شرط التعريف: x-2≠0']);
     expect(latex).toContain('Branch A');
+    expect(latex).toContain('x-2≠0');
     expect(latex).toContain(limitStateToCleanKaTeX(st0));
   });
 });

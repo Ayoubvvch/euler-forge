@@ -240,6 +240,42 @@ export interface MicroscopeData {
   };
 }
 
+export interface SignStudyInfo {
+  var_name: string;
+  target_str: string;
+  direction: LimitDir;
+  num_latex: string;
+  den_latex: string;
+  lim_num_plain: string;
+  num_sign: string;
+  den_sign_left: string;
+  den_sign_right: string;
+  lim_left_plain: string;
+  lim_right_plain: string;
+  lim_left_latex: string;
+  lim_right_latex: string;
+  expected_den: string;
+  expected_final: string;
+}
+
+export interface ProofAuditCheck {
+  id: string;
+  passed: boolean;
+  required: boolean;
+  title: string;
+  detail: string;
+}
+
+export interface ProofAuditResult {
+  can_shatter_strict: boolean;
+  needs_sign_study: boolean;
+  score_20: number;
+  checks: ProofAuditCheck[];
+  guards: string[];
+  justifications_ar: string[];
+  shield: ShieldState;
+}
+
 let idSeq = 1000;
 export function nextAstId(prefix = 'k'): string {
   idSeq += 1;

@@ -27,6 +27,8 @@ interface MathStageProps {
   xrayEnabled: boolean;
   probes: Record<string, NodeProbe>;
   solvedValue: string | null;
+  solvedScore20?: number | null;
+  solvedRanked?: boolean;
   slashEvent: { seq: number; idA: string; idB: string } | null;
   strings: I18nStrings;
   onSelectNode: (id: string | null, multi: boolean) => void;
@@ -45,6 +47,8 @@ export function MathStage({
   xrayEnabled,
   probes,
   solvedValue,
+  solvedScore20 = null,
+  solvedRanked = true,
   slashEvent,
   strings,
   onSelectNode,
@@ -441,11 +445,20 @@ export function MathStage({
         </div>
 
         {solvedValue && (
-          <div className="victory-banner" data-testid="victory-banner">
-            <Trophy size={22} color="var(--green)" />
+          <div
+            className="victory-banner"
+            data-testid="victory-banner"
+            style={!solvedRanked ? { borderColor: 'var(--blue)', background: 'rgba(11,17,30,0.95)', boxShadow: '0 12px 36px rgba(96,165,250,0.22)' } : undefined}
+          >
+            <Trophy size={22} color={solvedRanked ? 'var(--green)' : 'var(--blue)'} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--green)' }}>
-                {strings.shatteredTitle}
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: solvedRanked ? 'var(--green)' : 'var(--blue)' }}>
+                {solvedRanked ? strings.shatteredTitle : strings.peekBannerTitle}
+                {solvedRanked && solvedScore20 !== null ? (
+                  <span className="math-ltr" style={{ marginInlineStart: 8, color: solvedScore20 === 20 ? 'var(--amber)' : 'var(--teal)' }}>
+                    ({solvedScore20}/20)
+                  </span>
+                ) : null}
               </span>
               <span className="math-ltr" style={{ fontSize: 14, color: '#fff' }}>
                 <KaTeXMath tex={`\\ell = ${solvedValue}`} />
