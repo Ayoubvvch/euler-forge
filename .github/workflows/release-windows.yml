@@ -198,30 +198,33 @@ jobs:
             Write-Host " - $_ ($sz MB)"
           }
 
-          $notes = @(
-            "## Euler Forge $tag — Windows 11 Mathematical Sandbox (100% Offline)"
-            ""
-            "- **Windows Installer (`*-setup.exe` / `*.msi`)**: Recommended — Start Menu & Desktop shortcuts."
-            "- **Portable (`Euler-Forge-Portable-win64.zip`)**: Extract anywhere and run `EulerForge.exe` directly."
-            ""
-            "### What's New & Included"
-            "- **Module 01: Limits Lab** — 100% offline open mathematical sandbox powered by SymPy CAS sidecar."
-            "- **Strict Exam Mode & Proof Audit (20/20 Rubric)** — Blocks unresolved indeterminate forms, verifies domain guards & sign traps, and offers unranked Free Peek."
-            "- **Interactive Sign Study (`k / 0±`)** — Shrinking multi-probe denominator sign study (`0⁺` / `0⁻` / `split` / `undef`) with symbolic SymPy verification."
-            "- **Squeeze Theorem Gate (`NEED_SQUEEZE`)** — Automatically detects bounded oscillations (`sin(x)/x` at `+∞`, `x·sin(1/x)` at `0`, `(-1)ⁿ`) and guides you straight to the Squeeze tab."
-            "- **Alternating Sequence Engine** — Even/odd subsequence decomposition (`n = 2k`, `n = 2k+1`) handles `(-1)ⁿ` sequences without crashing."
-            "- **Full Step-by-Step Proof Reveal** — Fixed generator proof step extraction with full Arabic / French / English localization."
-            "- **Enhanced Parser & Drag Performance** — Supports `sin^2(x)`, `cos^2(x)`, multiple `|...|` pairs, negated fractions, cached hitbox drag-and-drop, and stale-RPC guards."
-            "- **20 Curated Moroccan 2BAC PC Wataniyat Boss Vault + Custom Limit Studio + Branching Derivation DAG (LaTeX/MD export)**."
-            "- **Future-Proof Modular Architecture** ready for Derivatives, Integrals, Sequences, Complex Numbers & ODEs."
-          ) -join "`n"
+          $notesLines = @(
+            '## Euler Forge __TAG__ — Windows 11 Mathematical Sandbox (100% Offline)'
+            ''
+            '- **Windows Installer (`*-setup.exe` / `*.msi`)**: Recommended — Start Menu & Desktop shortcuts.'
+            '- **Portable (`Euler-Forge-Portable-win64.zip`)**: Extract anywhere and run `EulerForge.exe` directly. Includes `update-portable.bat` for 1-click updates.'
+            ''
+            '### What''s New & Included'
+            '- **In-App Update Button & Portable Self-Updater**: Checks GitHub Releases only when clicked (100% offline default). Portable ships `update-portable.bat` / `update-portable.ps1` with automatic backup & rollback. Installer supports signed `tauri-plugin-updater` v2 auto-updates.'
+            '- **Module 01: Limits Lab** — 100% offline open mathematical sandbox powered by SymPy CAS sidecar.'
+            '- **Strict Exam Mode & Proof Audit (20/20 Rubric)** — Blocks unresolved indeterminate forms, verifies domain guards & sign traps, and offers unranked Free Peek.'
+            '- **Interactive Sign Study (`k / 0±`)** — Shrinking multi-probe denominator sign study (`0⁺` / `0⁻` / `split` / `undef`) with symbolic SymPy verification.'
+            '- **Squeeze Theorem Gate (`NEED_SQUEEZE`)** — Automatically detects bounded oscillations (`sin(x)/x` at `+∞`, `x·sin(1/x)` at `0`, `(-1)ⁿ`) and guides you straight to the Squeeze tab.'
+            '- **Alternating Sequence Engine & Real Odd-Root Branch Fix** — Even/odd subsequence decomposition (`n = 2k`, `n = 2k+1`) handles `(-1)ⁿ` sequences and real cube roots of negative radicands at finite points without crashing.'
+            '- **Full Step-by-Step Proof Reveal** — Fixed generator proof step extraction with full Arabic / French / English localization.'
+            '- **Enhanced Parser & Drag Performance** — Supports `sin^2(x)`, `cos^2(x)`, multiple `|...|` pairs, negated fractions, cached hitbox drag-and-drop, and stale-RPC guards.'
+            '- **20 Curated Moroccan 2BAC PC Wataniyat Boss Vault + Custom Limit Studio + Branching Derivation DAG (LaTeX/MD export)**.'
+          )
+          $notes = ($notesLines -join "`n").Replace("__TAG__", $tag)
+          $notesPath = Join-Path (Get-Location) "release-notes.md"
+          Set-Content -Path $notesPath -Value $notes -Encoding UTF8
 
           $exists = $false
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) { $exists = $true }
 
           if (-not $exists) {
-            gh release create $tag @assets --title "Euler Forge $tag (Windows 11)" --notes $notes
+            gh release create $tag @assets --title "Euler Forge $tag (Windows 11)" --notes-file $notesPath
           } else {
             gh release upload $tag @assets --clobber
           }
