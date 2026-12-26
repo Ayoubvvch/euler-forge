@@ -116,6 +116,21 @@ export interface I18nStrings {
   peekBannerTitle: string;
   continueTraining: string;
   openSqueezeBtn: string;
+  updateBtn: string;
+  updateTitle: string;
+  currentVersion: string;
+  checkingUpdates: string;
+  upToDate: string;
+  updateAvailable: string;
+  updateNowBtn: string;
+  updatePortableBtn: string;
+  openReleaseBtn: string;
+  recheckUpdates: string;
+  updateDownloading: string;
+  updateInstalling: string;
+  updateCheckFailed: string;
+  updateManualHint: string;
+  updatePortableHint: string;
 }
 
 const AR: I18nStrings = {
@@ -248,6 +263,21 @@ const AR: I18nStrings = {
   peekBannerTitle: 'معاينة حرة (لم يُحتسب فوزاً)',
   continueTraining: 'أكمل الحل',
   openSqueezeBtn: 'افتح تبويب التأطير',
+  updateBtn: 'تحديث',
+  updateTitle: 'تحديث Euler Forge',
+  currentVersion: 'الإصدار الحالي',
+  checkingUpdates: 'جارٍ فحص التحديثات من GitHub...',
+  upToDate: 'لديك أحدث إصدار بالفعل!',
+  updateAvailable: 'يتوفر إصدار جديد',
+  updateNowBtn: 'تحديث وإعادة التشغيل',
+  updatePortableBtn: 'تحديث Portable تلقائياً',
+  openReleaseBtn: 'فتح صفحة التحميل',
+  recheckUpdates: 'إعادة الفحص',
+  updateDownloading: 'جارٍ التنزيل...',
+  updateInstalling: 'جارٍ التثبيت وإعادة التشغيل...',
+  updateCheckFailed: 'تعذّر التحقق من التحديثات (تحقّق من الاتصال بالإنترنت).',
+  updateManualHint: 'هذه النسخة مبنية بدون مفتاح توقيع التحديث التلقائي — يمكنك تحميل المثبّت الجديد من صفحة الإصدارات.',
+  updatePortableHint: 'سيُغلق التطبيق مؤقتاً ويشغّل update-portable.ps1 لتحديث الملفات بأمان ثم إعادة فتحه.',
   nodeActions: {
     commute_left: '← تقديم',
     commute_right: 'تأخير →',
@@ -418,6 +448,21 @@ const EN: I18nStrings = {
   peekBannerTitle: 'Free Peek (not ranked)',
   continueTraining: 'Continue Solving',
   openSqueezeBtn: 'Open Squeeze Tab',
+  updateBtn: 'Update',
+  updateTitle: 'Euler Forge Updates',
+  currentVersion: 'Current version',
+  checkingUpdates: 'Checking GitHub Releases...',
+  upToDate: 'You are up to date!',
+  updateAvailable: 'New version available',
+  updateNowBtn: 'Update & Restart',
+  updatePortableBtn: 'Update Portable Now',
+  openReleaseBtn: 'Open Release Page',
+  recheckUpdates: 'Check Again',
+  updateDownloading: 'Downloading update...',
+  updateInstalling: 'Installing & restarting...',
+  updateCheckFailed: 'Could not check for updates (check your internet connection).',
+  updateManualHint: 'This build has no signing key configured yet — download the latest installer directly from GitHub Releases.',
+  updatePortableHint: 'The app will close briefly, run update-portable.ps1 to safely swap binaries, and relaunch automatically.',
   nodeActions: {
     commute_left: '← Move',
     commute_right: 'Move →',
@@ -583,6 +628,21 @@ const FR: I18nStrings = {
   peekBannerTitle: 'Aperçu libre (non classé)',
   continueTraining: 'Continuer',
   openSqueezeBtn: 'Ouvrir les Gendarmes',
+  updateBtn: 'Mise à jour',
+  updateTitle: 'Mises à jour Euler Forge',
+  currentVersion: 'Version actuelle',
+  checkingUpdates: 'Vérification sur GitHub Releases...',
+  upToDate: 'Vous avez la dernière version !',
+  updateAvailable: 'Nouvelle version disponible',
+  updateNowBtn: 'Mettre à jour & Redémarrer',
+  updatePortableBtn: 'Mettre à jour Portable',
+  openReleaseBtn: 'Ouvrir la page',
+  recheckUpdates: 'Revérifier',
+  updateDownloading: 'Téléchargement...',
+  updateInstalling: 'Installation et redémarrage...',
+  updateCheckFailed: 'Impossible de vérifier les mises à jour (vérifiez la connexion).',
+  updateManualHint: 'Cette version n’a pas encore de clé de signature — téléchargez l’installeur depuis GitHub Releases.',
+  updatePortableHint: 'L’application va se fermer, exécuter update-portable.ps1 puis se relancer automatiquement.',
   nodeActions: {
     ...EN.nodeActions,
     commute_left: '← Déplacer',

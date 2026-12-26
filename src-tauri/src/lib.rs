@@ -257,21 +257,126 @@ async fn cas_rpc(
         .map_err(|e| format!("CAS worker task failed: {e}"))?
 }
 
+#[tauri::command]
+fn get_app_info() -> Value {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let bat_path = exe_dir.as_ref().map(|d| d.join("update-portable.bat"));
+    let ps_path = exe_dir.as_ref().map(|d| d.join("update-portable.ps1"));
+    let has_portable_updater = matches!(
+        (bat_path.as_ref(), ps_path.as_ref()),
+        (Some(b), Some(p)) if b.exists() && p.exists()
+    );
+    let updater_plugin_enabled = cfg!(feature = "updater");
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "is_portable": has_portable_updater,
+        "has_portable_updater": has_portable_updater,
+        "updater_plugin_enabled": updater_plugin_enabled
+    })
+}
+
+#[tauri::command]
+fn run_portable_updater(app: tauri::AppHandle, state: State<'_, CasManager>) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe_dir = std::env::current_exe()
+            .map_err(|e| format!("Failed to locate executable: {e}"))?
+            .parent()
+            .ok_or_else(|| "Failed to locate app directory".to_string())?
+            .to_path_buf();
+        let ps_path = exe_dir.join("update-portable.ps1");
+        if !ps_path.exists() {
+            return Err("update-portable.ps1 not found next to EulerForge.exe".to_string());
+        }
+        let pid = std::process::id();
+        const CREATE_NEW_CONSOLE: u32 = 0x00000010;
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                &ps_path.to_string_lossy(),
+                "-WaitPid",
+                &pid.to_string(),
+            ])
+            .current_dir(&exe_dir)
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|e| format!("Failed to start portable updater: {e}"))?;
+        state.shutdown();
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, state);
+        Err("Portable updater script is only supported on Windows.".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/Ayoubvvch/euler-forge") {
+        return Err("Blocked non-repository URL".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+        return Ok(());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let cas_mgr = CasManager::new();
     let cas_setup = cas_mgr.clone();
     let cas_exit = cas_mgr.clone();
 
-    tauri::Builder::default()
-        .manage(cas_mgr)
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .manage(cas_mgr);
+
+    #[cfg(feature = "updater")]
+    {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
+    builder
         .setup(move |app| {
             if let Ok(rd) = app.path().resource_dir() {
                 cas_setup.set_resource_dir(rd);
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![cas_rpc])
+        .invoke_handler(tauri::generate_handler![
+            cas_rpc,
+            get_app_info,
+            run_portable_updater,
+            open_external_url
+        ])
         .build(tauri::generate_context!())
         .expect("error while building Euler Forge")
         .run(move |_app, event| {

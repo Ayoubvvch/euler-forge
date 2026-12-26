@@ -30,6 +30,14 @@ npm install --include=dev
 npm run dev
 ```
 
+## التحديثات (`Update`)
+- **زر التحديث داخل التطبيق** (يعمل **فقط عند الضغط عليه** ليبقى التطبيق 100% أوفلاين افتراضياً).
+- **نسخة Portable**: تتضمن سكربت `update-portable.bat` + `update-portable.ps1` + `version.txt`؛ يمكنك تحديثها بنقرة واحدة من داخل التطبيق أو بتشغيل `update-portable.bat` مباشرة (مع نسخ احتياطي واسترجاع تلقائي عند أي خطأ).
+- **نسخة المثبّت (`NSIS / MSI`)**: مهيأة لـ `tauri-plugin-updater` v2 (`--features updater`). لتفعيل التوقيع والتحديث التلقائي الصامت في GitHub Actions أضِف السِرّين التاليين في `Settings → Secrets and variables → Actions`:
+  1. `TAURI_SIGNING_PRIVATE_KEY` (محتوى المفتاح الخاص الناتج عن `npx tauri signer generate -w euler-forge.key`)
+  2. `TAURI_UPDATER_PUBKEY` (محتوى المفتاح العام `.key.pub`)
+  3. (اختياري) `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+
 ## الاختبارات
 ```bash
 PYTHONPATH=python-cas python3 -m unittest discover -s python-cas/tests -v

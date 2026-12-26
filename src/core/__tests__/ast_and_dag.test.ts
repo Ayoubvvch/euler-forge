@@ -4,6 +4,7 @@ import { limitStateToCleanKaTeX, limitStateToInteractiveKaTeX, toCleanKaTeX, toP
 import { cancelAcrossFrac, commuteSibling, groupSelectedTerms, splitFraction, ungroup } from '../ast/ops';
 import type { Expr, LimitAstState } from '../ast/types';
 import { createDag, exportPathLatex, forkFromRoot, getPathToNode, pushStep, redoDag, undoDag } from '../tree/derivationDag';
+import { compareSemver } from '../update/updater';
 
 describe('Euler Forge Core AST & Drag Engine', () => {
   it('emits clean and interactive KaTeX with mathbin and htmlId', () => {
@@ -160,5 +161,12 @@ describe('Euler Forge Core AST & Drag Engine', () => {
     expect(latex).toContain('Branch A');
     expect(latex).toContain('x-2≠0');
     expect(latex).toContain(limitStateToCleanKaTeX(st0));
+  });
+
+  it('compares SemVer tags cleanly for updater', () => {
+    expect(compareSemver('v1.2.1', '1.2.0')).toBeGreaterThan(0);
+    expect(compareSemver('1.10.0', 'v1.2.9')).toBeGreaterThan(0);
+    expect(compareSemver('v1.2.0', '1.2.0')).toBe(0);
+    expect(compareSemver('1.1.9', 'v1.2.0')).toBeLessThan(0);
   });
 });

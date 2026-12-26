@@ -81,7 +81,45 @@ jobs:
           npm run build
 
       - name: Build Tauri v2 Windows 11 installers & executable
-        run: npx tauri build --bundles nsis,msi
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+        run: |
+          $repo = "${{ github.repository }}"
+          if ($env:TAURI_SIGNING_PRIVATE_KEY -and $env:TAURI_UPDATER_PUBKEY) {
+            Write-Host "Signing keys detected — building with native Tauri v2 auto-updater enabled!"
+            $capObj = @{
+              '$schema' = '../gen/schemas/desktop-schema.json'
+              identifier = 'updater'
+              description = 'Allow signed Tauri v2 auto-updates'
+              windows = @('main')
+              permissions = @(
+                'updater:default',
+                'updater:allow-check',
+                'updater:allow-download-and-install'
+              )
+            }
+            $capObj | ConvertTo-Json -Depth 5 | Set-Content -Path "src-tauri/capabilities/updater.json" -Encoding UTF8
+
+            $overrideObj = @{
+              bundle = @{
+                createUpdaterArtifacts = $true
+              }
+              plugins = @{
+                updater = @{
+                  pubkey = $env:TAURI_UPDATER_PUBKEY.Trim()
+                  endpoints = @("https://github.com/$repo/releases/latest/download/latest.json")
+                }
+              }
+            }
+            $overrideObj | ConvertTo-Json -Depth 6 | Set-Content -Path "updater.override.json" -Encoding UTF8
+            npx tauri build --bundles nsis,msi --features updater --config updater.override.json
+          } else {
+            Write-Host "No TAURI_SIGNING_PRIVATE_KEY / TAURI_UPDATER_PUBKEY secrets found — building unsigned (Portable updater + GitHub Release checker remain active)."
+            npx tauri build --bundles nsis,msi
+          }
 
       - name: Package Portable Win64 ZIP & publish GitHub Release
         shell: pwsh
@@ -90,6 +128,7 @@ jobs:
         run: |
           $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
           $ver = $conf.version
+          $repo = "${{ github.repository }}"
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME) {
             $env:GITHUB_REF_NAME
           } else {
@@ -99,8 +138,37 @@ jobs:
           $assets = @()
           $nsisFiles = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue
           $msiFiles = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue
+          $sigFiles = Get-ChildItem "src-tauri/target/release/bundle/*/*.sig" -ErrorAction SilentlyContinue
           foreach ($f in $nsisFiles) { $assets += $f.FullName }
           foreach ($f in $msiFiles) { $assets += $f.FullName }
+          foreach ($f in $sigFiles) { $assets += $f.FullName }
+
+          # Build latest.json if signed NSIS/MSI updater artifact exists
+          $nsisZip = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.nsis.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $nsisExe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $updAsset = if ($nsisZip) { $nsisZip } else { $nsisExe }
+          if ($updAsset) {
+            $sigPath = "$($updAsset.FullName).sig"
+            if (Test-Path $sigPath) {
+              if ($nsisZip) { $assets += $nsisZip.FullName }
+              $sigContent = (Get-Content $sigPath -Raw).Trim()
+              $latestJson = @{
+                version = $ver
+                notes = "Euler Forge $tag — Windows 11 Release"
+                pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+                platforms = @{
+                  "windows-x86_64" = @{
+                    signature = $sigContent
+                    url = "https://github.com/$repo/releases/download/$tag/$($updAsset.Name)"
+                  }
+                }
+              }
+              $latestPath = Join-Path (Get-Location) "latest.json"
+              $latestJson | ConvertTo-Json -Depth 6 | Set-Content -Path $latestPath -Encoding UTF8
+              $assets += $latestPath
+              Write-Host "Generated latest.json pointing to $($updAsset.Name)"
+            }
+          }
 
           $exe = Get-ChildItem "src-tauri/target/release/*.exe" | Where-Object { $_.Name -notlike "*-setup.exe" } | Select-Object -First 1
           if (-not $exe) {
@@ -112,6 +180,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$portableDir/resources/cas-engine" | Out-Null
           Copy-Item $exe.FullName "$portableDir/EulerForge.exe"
           Copy-Item -Recurse -Force "src-tauri/resources/cas-engine/*" "$portableDir/resources/cas-engine/"
+          Copy-Item "scripts/portable/update-portable.bat" "$portableDir/update-portable.bat"
+          Copy-Item "scripts/portable/update-portable.ps1" "$portableDir/update-portable.ps1"
+          Set-Content -Path "$portableDir/version.txt" -Value $ver -NoNewline -Encoding UTF8
           if (Test-Path "src-tauri/target/release/WebView2Loader.dll") {
             Copy-Item "src-tauri/target/release/WebView2Loader.dll" "$portableDir/"
           }

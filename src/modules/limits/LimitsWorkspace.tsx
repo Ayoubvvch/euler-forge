@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   ShieldOff,
+  Download,
 } from 'lucide-react';
 import { targetSympyString } from '../../core/ast/katex';
 import {
@@ -75,6 +76,7 @@ import { MathStage } from './components/MathStage';
 import { MicroscopePanel } from './components/MicroscopePanel';
 import { ProofAuditModal } from './components/ProofAuditPanel';
 import { SignStudyModal } from './components/SignStudyModal';
+import { UpdateModal } from './components/UpdateModal';
 import type { WataniyatBossItem } from './wataniyatBank';
 
 interface LimitsWorkspaceProps {
@@ -141,6 +143,8 @@ export function LimitsWorkspace({
   const [showMastery, setShowMastery] = useState(false);
   const [showSeedModal, setShowSeedModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [hasUpdateBadge, setHasUpdateBadge] = useState(false);
   const [seedInput, setSeedInput] = useState('');
   const [externalPopover, setExternalPopover] = useState<{ kind: PopoverKind; nodeId?: string } | null>(null);
 
@@ -906,6 +910,7 @@ export function LimitsWorkspace({
         setShowMastery(false);
         setShowSeedModal(false);
         setShowShortcuts(false);
+        setShowUpdateModal(false);
         setSignStudyModal(null);
         setAuditModal(null);
         return;
@@ -1070,6 +1075,30 @@ export function LimitsWorkspace({
             data-testid="btn-lang-toggle"
           >
             {lang.toUpperCase()}
+          </button>
+
+          <button
+            type="button"
+            className="ctrl-btn icon-only"
+            onClick={() => setShowUpdateModal(true)}
+            title={strings.updateBtn}
+            data-testid="btn-check-update"
+            style={{ position: 'relative' }}
+          >
+            <Download size={14} color={hasUpdateBadge ? 'var(--green)' : undefined} />
+            {hasUpdateBadge && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 4,
+                  right: 4,
+                  width: 7,
+                  height: 7,
+                  borderRadius: 99,
+                  background: 'var(--green)',
+                }}
+              />
+            )}
           </button>
 
           <button type="button" className="ctrl-btn icon-only" onClick={() => setShowShortcuts(true)} title={strings.shortcuts}>
@@ -1340,6 +1369,15 @@ export function LimitsWorkspace({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Update Modal (Native Tauri Updater / Portable Updater / GitHub Fallback) */}
+      {showUpdateModal && (
+        <UpdateModal
+          strings={strings}
+          onClose={() => setShowUpdateModal(false)}
+          onUpdateDetected={setHasUpdateBadge}
+        />
       )}
 
       {/* Keyboard Shortcuts Modal */}
