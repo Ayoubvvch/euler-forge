@@ -87,6 +87,7 @@ export function MathStage({
     started: boolean;
     targets: DragDropTarget[];
     dragTex: string;
+    hoveredTarget: DragDropTarget | null;
   } | null>(null);
 
   // Right-click context menu
@@ -115,11 +116,16 @@ export function MathStage({
     rebuildHitIndex();
   }, [interactiveTex, zoom]);
 
-  // Rebuild hit index on resize
+  // Rebuild hit index on resize and viewport scroll (not on every pointermove)
   useEffect(() => {
+    const vp = viewportRef.current;
     const onResize = () => rebuildHitIndex();
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    vp?.addEventListener('scroll', onResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      vp?.removeEventListener('scroll', onResize);
+    };
   }, []);
 
   // Apply selection & drag highlight classes directly to KaTeX DOM nodes
@@ -241,8 +247,10 @@ export function MathStage({
     hitIndexRef.current = index;
   }
 
-  function hitTestClient(clientX: number, clientY: number, filterIds?: Set<string>): string | null {
-    rebuildHitIndex();
+  function hitTestClient(clientX: number, clientY: number, filterIds?: Set<string>, forceRebuild = false): string | null {
+    if (forceRebuild || hitIndexRef.current.length === 0) {
+      rebuildHitIndex();
+    }
     let best: HitBox | null = null;
     for (const box of hitIndexRef.current) {
       if (filterIds && !filterIds.has(box.returnId)) continue;
@@ -274,7 +282,7 @@ export function MathStage({
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     setCtxMenu(null);
-    const hitId = hitTestClient(e.clientX, e.clientY);
+    const hitId = hitTestClient(e.clientX, e.clientY, undefined, true);
     if (!hitId) {
       onSelectNode(null, false);
       return;
@@ -290,6 +298,7 @@ export function MathStage({
       started: false,
       targets,
       dragTex: toCleanKaTeX(expr),
+      hoveredTarget: null,
     };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
@@ -306,6 +315,7 @@ export function MathStage({
         const targetIdSet = new Set(orig.targets.map((t) => t.targetId));
         const hovId = hitTestClient(e.clientX, e.clientY, targetIdSet);
         const hoveredTarget = pickPreferredTarget(orig.targets, hovId);
+        orig.hoveredTarget = hoveredTarget;
         setDragState({
           dragId: orig.id,
           dragTex: orig.dragTex,
@@ -334,9 +344,16 @@ export function MathStage({
   function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
     const orig = dragOriginRef.current;
     dragOriginRef.current = null;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
     if (!orig) return;
-    if (orig.started && dragState) {
-      const chosen = dragState.hoveredTarget;
+    if (orig.started) {
+      const chosen = orig.hoveredTarget;
       setDragState(null);
       if (chosen) {
         onApplyDragMove(orig.id, chosen);
@@ -345,6 +362,19 @@ export function MathStage({
     }
     setDragState(null);
     onSelectNode(orig.id, orig.multi);
+  }
+
+  function handlePointerCancel(e: React.PointerEvent<HTMLDivElement>) {
+    dragOriginRef.current = null;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    setDragState(null);
+    setHoverInfo(null);
   }
 
   function handleContextMenu(e: React.MouseEvent<HTMLDivElement>) {
@@ -412,6 +442,7 @@ export function MathStage({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
           setHoverInfo(null);
         }}

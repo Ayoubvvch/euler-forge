@@ -96,22 +96,28 @@ export function ActionDock({
       setPreviewErr('');
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         const res = await casRpc<{ ok: boolean; latex?: string; error?: string }>('parse_expr', {
           raw: inputVal.trim(),
           var_name: astState.variable,
         });
+        if (cancelled) return;
         if (res.latex) {
           setPreviewTex(res.latex);
           setPreviewErr('');
         }
       } catch (err) {
+        if (cancelled) return;
         setPreviewTex('');
         setPreviewErr(err instanceof Error ? err.message : 'Invalid');
       }
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [inputVal, popover, astState.variable]);
 
   const selectedExpr = useMemo(

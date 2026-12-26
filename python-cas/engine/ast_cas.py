@@ -680,6 +680,15 @@ def verify_step_oracle(
                 break
         x0, va, vb = ce_tuple
         ce = f"At {var_name}={_fmt_num(x0)}: {_fmt_num(va)} vs {_fmt_num(vb)}"
+        t_low = target_str.replace("−", "-").strip().lower()
+        has_root_trap = t_low in ("-oo", "-∞") and (ea.has(sp.Abs) or any(isinstance(p.exp, sp.Rational) and p.exp.q == 2 for p in ea.atoms(sp.Pow)))
+        if has_root_trap:
+            return {
+                "status": "WRONG_MOVE",
+                "badge": "≠ Wrong",
+                "counterexample": ce,
+                "note": f"Not equivalent! Check sign at −∞ (√(x²) = |x| = −x for x < 0). Counterexample — {ce}.",
+            }
         return {
             "status": "WRONG_MOVE",
             "badge": "≠ Wrong",
@@ -820,6 +829,13 @@ def transform_ast_local(
     elif rule == "conj_2":
         if isinstance(sub_expr, sp.Add) and len(sub_expr.args) == 2:
             a, b = sub_expr.args
+            # Prefer radical term first so (√u − v) rationalizes cleanly as (u − v²)/(√u + v)
+            def _has_sq(e: sp.Expr) -> bool:
+                return any(isinstance(p.exp, sp.Rational) and p.exp.q == 2 for p in e.atoms(sp.Pow))
+            if not _has_sq(a) and _has_sq(b):
+                a, b = b, a
+            if a.could_extract_minus_sign() and not b.could_extract_minus_sign():
+                a, b = b, a
             c_fac = a - b
             new_sub = sp.expand(sub_expr * c_fac) / c_fac
             label = "Conjugate²"
@@ -829,6 +845,10 @@ def transform_ast_local(
     elif rule == "conj_n":
         if isinstance(sub_expr, sp.Add) and len(sub_expr.args) == 2:
             a, b = sub_expr.args
+            def _has_hi_root(e: sp.Expr) -> bool:
+                return any(isinstance(p.exp, sp.Rational) and p.exp.q >= 3 for p in e.atoms(sp.Pow))
+            if not _has_hi_root(a) and _has_hi_root(b):
+                a, b = b, a
             deg = 3
             for p_node in sub_expr.atoms(sp.Pow):
                 if isinstance(p_node.exp, sp.Rational) and p_node.exp.q >= 3:
@@ -1034,6 +1054,9 @@ def transform_ast_local(
         has_log = sub_expr.has(sp.log)
         if not (has_exp or has_log):
             raise ValueError("Growth comparison (التزايد المقارن) applies to exp/ln combined with powers.")
+        valid_target = (pt in (sp.oo, -sp.oo)) or (has_log and pt == 0 and d_eff == "+")
+        if not valid_target:
+            raise ValueError("Growth comparison (التزايد المقارن) applies at ±∞ (or 0⁺ for xᵏ·ln x), not at a generic finite point.")
         from .sandbox import _real_limit
 
         lim_val = _real_limit(sub_expr, var, pt, d_eff)
@@ -1127,6 +1150,8 @@ def classify_indeterminate_form(ast_node: dict[str, Any], var_name: str, target_
         try:
             if len(sub_e.atoms()) <= 16:
                 r = sp.limit(sub_e, var, pt, d_eff)
+                if isinstance(r, sp.AccumBounds):
+                    return ("unknown", None)
                 if r == 0:
                     return ("zero", 0.0)
                 if r == sp.oo:
@@ -1156,10 +1181,15 @@ def classify_indeterminate_form(ast_node: dict[str, Any], var_name: str, target_
         val_txt = str(sp.simplify(expr)).replace("oo", "∞")
         return _out("READY", f"✓ {val_txt}", False, True, f"Resolved! Value is {val_txt}.", val_txt)
 
+    # Unwrap outer Group / Neg so -(x^2-4)/(x-2), -1/(x-2)^2, -(a-b), -x*ln(x) classify accurately!
+    core_ast = ast_node
+    while core_ast.get("type") in ("Group", "Neg"):
+        core_ast = core_ast["inner"] if core_ast.get("type") == "Group" else core_ast["child"]
+
     # Check top-level AST Frac directly (preserves student's exact top/bottom before SymPy cancels!)
-    if ast_node.get("type") == "Frac":
-        n_ast = ast_node["num"]
-        d_ast = ast_node["den"]
+    if core_ast.get("type") == "Frac":
+        n_ast = core_ast["num"]
+        d_ast = core_ast["den"]
         ne = ast_to_sympy(n_ast, use_real_root=True)
         de = ast_to_sympy(d_ast, use_real_root=True)
         nk, nv = _fast_lim_kind(ne)
@@ -1173,13 +1203,14 @@ def classify_indeterminate_form(ast_node: dict[str, Any], var_name: str, target_
         if nk == "zero" and dk in ("finite", "pos_inf", "neg_inf"):
             return _out("READY", "Ready ✓ (0)", False, True, "Shield shattered! Numerator → 0, denominator nonzero → limit is 0.", "0")
         if nk == "finite" and dk == "finite" and nv is not None and dv is not None and abs(dv) > 1e-8:
-            approx = nv / dv
+            sign_mult = -1.0 if ast_node.get("type") == "Neg" else 1.0
+            approx = sign_mult * (nv / dv)
             return _out("READY", "Ready ✓", False, True, f"Shield shattered! Direct substitution works (≈ {approx:.4g}). Tap Evaluate!", f"{approx:.4g}")
 
     # Check top-level Add for oo - oo
-    if ast_node.get("type") == "Add":
+    if core_ast.get("type") == "Add":
         has_p = has_n = False
-        for st in ast_node.get("terms", []):
+        for st in core_ast.get("terms", []):
             te = ast_to_sympy(st["expr"], use_real_root=True)
             if st.get("sign") == "MINUS":
                 te = -te
@@ -1192,8 +1223,8 @@ def classify_indeterminate_form(ast_node: dict[str, Any], var_name: str, target_
             return _out("oo-oo", "∞ − ∞", True, False, "Boss Shield active: ∞ − ∞! Try Conjugate, Dominant Term, or ±Pivot.")
 
     # Check top-level Mul for 0 * oo
-    if ast_node.get("type") == "Mul":
-        kinds = [_fast_lim_kind(ast_to_sympy(f, use_real_root=True))[0] for f in ast_node.get("factors", [])]
+    if core_ast.get("type") == "Mul":
+        kinds = [_fast_lim_kind(ast_to_sympy(f, use_real_root=True))[0] for f in core_ast.get("factors", [])]
         if "zero" in kinds and any(k in ("pos_inf", "neg_inf") for k in kinds):
             return _out("0*oo", "0 · ∞", True, False, "Boss Shield active: 0 · ∞! Rewrite as a fraction or substitute t.")
 

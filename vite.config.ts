@@ -14,5 +14,14 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          katex: ['katex'],
+          icons: ['lucide-react'],
+        },
+      },
+    },
   },
 });

@@ -30,22 +30,28 @@ export function CustomLimitModal({ strings, onClose, onLoad, onSave }: CustomLim
       setPreviewErr('');
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         const res = await casRpc<{ ok: boolean; latex?: string }>('parse_expr', {
           raw: trimmed,
           var_name: varName,
         });
+        if (cancelled) return;
         const ptTex = pointRaw === '+oo' ? '+\\infty' : pointRaw === '-oo' ? '-\\infty' : pointRaw === 'pi' ? '\\pi' : pointRaw;
         const sideTex = pointRaw.includes('oo') ? '' : side === 'right' ? '^+' : side === 'left' ? '^-' : '';
         setPreviewTex(`\\lim_{${varName} \\to ${ptTex}${sideTex}} ${res.latex || ''}`);
         setPreviewErr('');
       } catch (err) {
+        if (cancelled) return;
         setPreviewTex('');
         setPreviewErr(err instanceof Error ? err.message : 'Invalid expression');
       }
     }, 220);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [exprRaw, varName, pointRaw, side]);
 
   return (

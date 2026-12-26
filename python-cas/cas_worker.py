@@ -212,19 +212,43 @@ def _sign_of_limit_val(val: sp.Expr) -> str:
 
 
 def _eval_den_side_sign(den_expr: sp.Expr, var: sp.Symbol, pt: sp.Expr, side_dir: str) -> str:
-    """Determine whether denominator approaches 0+, 0-, or nonzero from side_dir ('+' or '-')."""
+    """Determine whether denominator approaches 0+, 0-, nonzero, or undef from side_dir ('+' or '-')."""
     try:
         lv = _real_limit(den_expr, var, pt, side_dir)
+        if isinstance(lv, sp.AccumBounds):
+            return "osc"
         if lv != 0 and not (hasattr(lv, "equals") and lv.equals(0)):
             return "nonzero"
-        eps = 1e-4 if side_dir == "+" else -1e-4
-        xv = float(sp.N(pt)) + eps
-        dv = float(sp.N(den_expr.subs(var, xv)))
-        if dv > 0:
+        sign_dir = 1.0 if side_dir == "+" else -1.0
+        pt_f = float(sp.N(pt))
+        signs: list[int] = []
+        saw_complex = False
+        for eps in (1e-2, 1e-4, 1e-6, 1e-8):
+            xv = pt_f + sign_dir * eps
+            try:
+                val = complex(sp.N(den_expr.subs(var, xv)))
+                if abs(val.imag) > 1e-7:
+                    saw_complex = True
+                    continue
+                if val.real > 0:
+                    signs.append(1)
+                elif val.real < 0:
+                    signs.append(-1)
+                else:
+                    signs.append(0)
+            except Exception:
+                continue
+        if not signs:
+            return "undef" if saw_complex else "?"
+        # Prefer closest shrinking samples to avoid crossing a nearby root (e.g. 1/(x - 1e-5))
+        tail = signs[-2:] if len(signs) >= 2 else signs
+        if all(s > 0 for s in tail):
             return "0+"
-        if dv < 0:
+        if all(s < 0 for s in tail):
             return "0-"
-        return "0"
+        if all(s == 0 for s in tail):
+            return "0"
+        return "osc" if (1 in tail and -1 in tail) else ("0+" if tail[-1] > 0 else "0-")
     except Exception:
         return "?"
 
@@ -245,11 +269,22 @@ def _compute_sign_study(ast_node: dict[str, Any], var_name: str, target_str: str
         side = _dir_to_side(direction)
     pt, d = _sympy_point(pt_kind, pt_sym, side)
 
+    # Unwrap outer Neg / Group while preserving sign on numerator
+    neg_count = 0
+    core_ast = ast_node
+    while core_ast.get("type") in ("Group", "Neg"):
+        if core_ast.get("type") == "Neg":
+            neg_count += 1
+        core_ast = core_ast["inner"] if core_ast.get("type") == "Group" else core_ast["child"]
+
     expr = _eval_clean(ast_to_sympy(ast_node, use_real_root=False))
-    num_e, den_e = sp.fraction(sp.together(expr))
-    if ast_node.get("type") == "Frac":
-        num_e = _eval_clean(ast_to_sympy(ast_node["num"], use_real_root=False))
-        den_e = _eval_clean(ast_to_sympy(ast_node["den"], use_real_root=False))
+    if core_ast.get("type") == "Frac":
+        num_e = _eval_clean(ast_to_sympy(core_ast["num"], use_real_root=False))
+        if neg_count % 2 == 1:
+            num_e = -num_e
+        den_e = _eval_clean(ast_to_sympy(core_ast["den"], use_real_root=False))
+    else:
+        num_e, den_e = sp.fraction(sp.together(expr))
 
     d_eff = "-" if d == "-" else "+"
     lim_num = _real_limit(num_e, var, pt, d_eff)
@@ -257,18 +292,33 @@ def _compute_sign_study(ast_node: dict[str, Any], var_name: str, target_str: str
     den_sign_left = _eval_den_side_sign(den_e, var, pt, "-") if pt.is_finite else "nonzero"
     den_sign_right = _eval_den_side_sign(den_e, var, pt, "+") if pt.is_finite else "nonzero"
 
-    lim_left = _real_limit(expr, var, pt, "-") if pt.is_finite else _real_limit(expr, var, pt, d_eff)
-    lim_right = _real_limit(expr, var, pt, "+") if pt.is_finite else lim_left
+    lim_left = _real_limit(expr, var, pt, "-") if pt.is_finite and den_sign_left != "undef" else (sp.nan if pt.is_finite else _real_limit(expr, var, pt, d_eff))
+    lim_right = _real_limit(expr, var, pt, "+") if pt.is_finite and den_sign_right != "undef" else (sp.nan if pt.is_finite else lim_left)
+
+    def _lim_key(v: sp.Expr) -> str:
+        if v == sp.oo:
+            return "+oo"
+        if v == -sp.oo:
+            return "-oo"
+        if v == sp.nan:
+            return "undef"
+        return _format_limit_plain(v)
 
     if direction == "MINUS":
-        expected_final = "+oo" if lim_left == sp.oo else ("-oo" if lim_left == -sp.oo else _format_limit_plain(lim_left))
+        expected_final = _lim_key(lim_left)
         expected_den = den_sign_left
     elif direction == "PLUS":
-        expected_final = "+oo" if lim_right == sp.oo else ("-oo" if lim_right == -sp.oo else _format_limit_plain(lim_right))
+        expected_final = _lim_key(lim_right)
         expected_den = den_sign_right
     else:
-        if lim_left == lim_right:
-            expected_final = "+oo" if lim_right == sp.oo else ("-oo" if lim_right == -sp.oo else _format_limit_plain(lim_right))
+        if den_sign_left == "undef" and den_sign_right in ("0+", "0-"):
+            expected_final = _lim_key(lim_right)
+            expected_den = den_sign_right
+        elif den_sign_right == "undef" and den_sign_left in ("0+", "0-"):
+            expected_final = _lim_key(lim_left)
+            expected_den = den_sign_left
+        elif lim_left == lim_right:
+            expected_final = _lim_key(lim_right)
             expected_den = den_sign_right
         else:
             expected_final = "split"
@@ -284,10 +334,10 @@ def _compute_sign_study(ast_node: dict[str, Any], var_name: str, target_str: str
         "num_sign": num_sign,
         "den_sign_left": den_sign_left,
         "den_sign_right": den_sign_right,
-        "lim_left_plain": _format_limit_plain(lim_left),
-        "lim_right_plain": _format_limit_plain(lim_right),
-        "lim_left_latex": _format_limit_tex(lim_left),
-        "lim_right_latex": _format_limit_tex(lim_right),
+        "lim_left_plain": "غير معرّف" if lim_left == sp.nan else _format_limit_plain(lim_left),
+        "lim_right_plain": "غير معرّف" if lim_right == sp.nan else _format_limit_plain(lim_right),
+        "lim_left_latex": r"\text{undef}" if lim_left == sp.nan else _format_limit_tex(lim_left),
+        "lim_right_latex": r"\text{undef}" if lim_right == sp.nan else _format_limit_tex(lim_right),
         "expected_den": expected_den,
         "expected_final": expected_final,
     }
@@ -326,7 +376,8 @@ def _audit_proof_rigor(
         or_st = (s.get("oracle") or {}).get("status", "")
         if or_st in ("SIGN_TRAP", "WRONG_MOVE", "ILLEGAL_PARTIAL_LIMIT"):
             trap_steps += 1
-        if t_low in ("-oo", "-∞") and ("|u| → +u" in str(s.get("label") or "") or "→ +x" in str(s.get("label") or "")):
+        raw_lbl = str(s.get("label") or "")
+        if t_low in ("-oo", "-∞") and ("|u| → +u" in raw_lbl or "→ +x" in raw_lbl or "SIGN_TRAP" == or_st):
             used_abs_neg_ok = False
 
     # Check 1: Indeterminate form actually lifted (or resolved via Squeeze Theorem)
@@ -403,16 +454,43 @@ def _audit_proof_rigor(
             ),
         })
 
+    justifications_ar: list[str] = []
+    justifications: list[str] = []
     if all_guards:
         justifications_ar.append(f"شرط التعريف عند الاختزال: {', '.join(all_guards)}")
+        justifications.append(_msg(
+            f"شرط التعريف عند الاختزال: {', '.join(all_guards)}",
+            f"Domain guard for cancellation: {', '.join(all_guards)}",
+            f"Condition de simplification : {', '.join(all_guards)}",
+        ))
     if initial_indet_code and initial_indet_code not in ("READY", "ACTIVE", "NEED_SIGN"):
         justifications_ar.append(f"شكل غير محدد أولي ({initial_indet_code}) تم رفعه جبرياً")
+        justifications.append(_msg(
+            f"شكل غير محدد أولي ({initial_indet_code}) تم رفعه جبرياً",
+            f"Initial indeterminate form ({initial_indet_code}) lifted algebraically",
+            f"Forme indéterminée initiale ({initial_indet_code}) levée algébriquement",
+        ))
     if t_low in ("-oo", "-∞") and root_sign_ok:
         justifications_ar.append("بجوار −∞ لدينا x < 0 ومنه √(x²) = |x| = −x")
+        justifications.append(_msg(
+            "بجوار −∞ لدينا x < 0 ومنه √(x²) = |x| = −x",
+            "Near −∞, x < 0 so √(x²) = |x| = −x",
+            "Au voisinage de −∞, x < 0 donc √(x²) = |x| = −x",
+        ))
     if sign_study_passed:
         justifications_ar.append("تمت دراسة إشارة المقام (0⁺ / 0⁻) للوصول إلى النهاية ∞")
+        justifications.append(_msg(
+            "تمت دراسة إشارة المقام (0⁺ / 0⁻) للوصول إلى النهاية ∞",
+            "Denominator sign study (0⁺ / 0⁻) completed for ∞",
+            "Étude du signe du dénominateur (0⁺ / 0⁻) effectuée pour ∞",
+        ))
     if squeeze_passed:
         justifications_ar.append("تم إثبات النهاية بمبرهنة التأطير g(x) ≤ f(x) ≤ h(x)")
+        justifications.append(_msg(
+            "تم إثبات النهاية بمبرهنة التأطير g(x) ≤ f(x) ≤ h(x)",
+            "Limit proved via Squeeze Theorem g(x) ≤ f(x) ≤ h(x)",
+            "Limite établie par le théorème des gendarmes g(x) ≤ f(x) ≤ h(x)",
+        ))
 
     score_20 = 20
     if not indet_lifted:
@@ -434,6 +512,7 @@ def _audit_proof_rigor(
         "score_20": score_20,
         "checks": checks,
         "guards": all_guards,
+        "justifications": justifications,
         "justifications_ar": justifications_ar,
         "shield": localize_shield(shield, lang),
     }
@@ -600,25 +679,28 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
         final_ok = chosen_final == info["expected_final"]
         passed = bool(den_ok and final_ok)
         if passed:
-            note = (
-                f"إشارة المقام صحيحة والنتيجة مؤكدة: يسار {info['lim_left_plain']}، يمين {info['lim_right_plain']}."
-                if lang == "ar"
-                else f"Sign study verified! Left = {info['lim_left_plain']}, Right = {info['lim_right_plain']}."
-            )
+            if lang == "ar":
+                note = f"إشارة المقام صحيحة والنتيجة مؤكدة: يسار {info['lim_left_plain']}، يمين {info['lim_right_plain']}."
+            elif lang == "fr":
+                note = f"Signe du dénominateur vérifié ! Gauche = {info['lim_left_plain']}, Droite = {info['lim_right_plain']}."
+            else:
+                note = f"Sign study verified! Left = {info['lim_left_plain']}, Right = {info['lim_right_plain']}."
             guard = f"sign({info['den_latex']}): L={info['den_sign_left']}, R={info['den_sign_right']}"
         elif not den_ok:
-            note = (
-                f"خطأ في إشارة المقام! عند الاقتراب من {info['target_str']} إشارة المقام الفعلية هي: يسار {info['den_sign_left']} ويمين {info['den_sign_right']}."
-                if lang == "ar"
-                else f"Wrong denominator sign! Actual signs near {info['target_str']}: left={info['den_sign_left']}, right={info['den_sign_right']}."
-            )
+            if lang == "ar":
+                note = f"خطأ في إشارة المقام! عند الاقتراب من {info['target_str']} إشارة المقام الفعلية هي: يسار {info['den_sign_left']} ويمين {info['den_sign_right']}."
+            elif lang == "fr":
+                note = f"Signe incorrect ! Près de {info['target_str']} : gauche = {info['den_sign_left']}, droite = {info['den_sign_right']}."
+            else:
+                note = f"Wrong denominator sign! Actual signs near {info['target_str']}: left={info['den_sign_left']}, right={info['den_sign_right']}."
             guard = ""
         else:
-            note = (
-                f"إشارة المقام صحيحة لكن النهاية غير مطابقة! تحقّق من قسمة إشارة البسط ({info['num_sign']}) على إشارة المقام."
-                if lang == "ar"
-                else f"Denominator sign is right, check numerator sign ({info['num_sign']}) divided by denominator sign!"
-            )
+            if lang == "ar":
+                note = f"إشارة المقام صحيحة لكن النهاية غير مطابقة! تحقّق من قسمة إشارة البسط ({info['num_sign']}) على إشارة المقام."
+            elif lang == "fr":
+                note = f"Signe du dénominateur correct, vérifiez le rapport avec le signe du numérateur ({info['num_sign']})."
+            else:
+                note = f"Denominator sign is right, check numerator sign ({info['num_sign']}) divided by denominator sign!"
             guard = ""
         return {
             "ok": True,
@@ -678,7 +760,17 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
                 "one_sided": True,
                 "note": localize_text(f"One-sided limits differ: left = {_format_limit_plain(ll)}, right = {_format_limit_plain(lr)}.", lang),
             }
-        val = _real_limit(expr, var, pt, d if d in ("+", "-") else "+")
+        try:
+            val = _real_limit(expr, var, pt, d if d in ("+", "-") else "+")
+        except Exception as exc:
+            return {
+                "ok": True,
+                "value": "undef",
+                "latex": r"\text{undef}",
+                "shattered": False,
+                "one_sided": False,
+                "note": localize_text(f"Could not evaluate directly ({exc}). Try the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x).", lang),
+            }
         if isinstance(val, sp.AccumBounds):
             return {
                 "ok": True,
@@ -740,24 +832,35 @@ def dispatch_rpc(method: str, params: dict[str, Any] | None = None) -> dict[str,
         if seed and seed != "CUSTOM":
             try:
                 ex = generate_exercise(seed=seed)
+                def _pick_bi(obj: Any) -> str:
+                    if isinstance(obj, str):
+                        return obj
+                    if obj is None:
+                        return ""
+                    ar_v = str(getattr(obj, "ar", "") or "")
+                    fr_v = str(getattr(obj, "fr", "") or "")
+                    if lang == "ar":
+                        return ar_v or fr_v
+                    return fr_v or ar_v
+
                 steps = [
                     {
-                        "title": s.title_ar or s.title_en,
-                        "explanation": s.explanation_ar or s.explanation_en,
-                        "latex": s.math_latex,
+                        "title": _pick_bi(getattr(s, "title", None)) or str(getattr(s, "title_ar", "") or ""),
+                        "explanation": _pick_bi(getattr(s, "explanation", None)) or str(getattr(s, "explanation_ar", "") or ""),
+                        "latex": str(getattr(s, "latex", "") or getattr(s, "math_latex", "") or ""),
                     }
                     for s in (ex.steps or [])
                 ]
                 raw_trap = (ex.strategy or {}).get("trap_alert", "")
                 trap_txt = (
-                    str(raw_trap.get("ar") or raw_trap.get("en") or raw_trap.get("fr") or "")
+                    str(raw_trap.get(lang) or raw_trap.get("ar") or raw_trap.get("en") or raw_trap.get("fr") or "")
                     if isinstance(raw_trap, dict)
                     else str(raw_trap or "")
                 )
                 return {
                     "ok": True,
                     "answer_latex": ex.answer_latex,
-                    "trap_alert": trap_txt,
+                    "trap_alert": localize_text(trap_txt, lang) if trap_txt else "",
                     "expected_tools": (ex.strategy or {}).get("canonical_order", []),
                     "steps": steps,
                 }
@@ -838,12 +941,22 @@ def run_http(host: str, port: int) -> None:
             self._send(404, {"ok": False, "error": "Not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send(400, {"ok": False, "error": "Invalid Content-Length header"})
+                return
+            if length < 0 or length > 2_000_000:
+                self._send(413, {"ok": False, "error": "Payload size out of bounds"})
+                return
+            raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else "{}"
             try:
                 req = json.loads(raw)
+                if not isinstance(req, dict):
+                    self._send(400, {"ok": False, "error": "JSON body must be an object"})
+                    return
                 method = str(req.get("method") or "")
-                params = req.get("params") or {}
+                params = req.get("params") if isinstance(req.get("params"), dict) else {}
                 res = dispatch_rpc(method, params)
                 self._send(200, res)
             except Exception as exc:

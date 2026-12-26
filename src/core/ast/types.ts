@@ -272,6 +272,7 @@ export interface ProofAuditResult {
   score_20: number;
   checks: ProofAuditCheck[];
   guards: string[];
+  justifications?: string[];
   justifications_ar: string[];
   shield: ShieldState;
 }

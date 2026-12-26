@@ -28,11 +28,24 @@ export async function casRpc<T extends CasRpcResponse = CasRpcResponse>(
     return res;
   }
 
-  const resp = await fetch(HTTP_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ method, params }),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let resp: Response;
+  try {
+    resp = await fetch(HTTP_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, params }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(`CAS timeout (15s): ${method}`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!resp.ok) {
     throw new Error(`CAS HTTP ${resp.status}: ${method}`);
   }

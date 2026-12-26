@@ -81,8 +81,8 @@ export function SignStudyModal({ info, strings, onClose, onVerify }: SignStudyMo
           <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{strings.chooseDenSign}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
             {[
-              ['0+', <><span className="math-ltr">0⁺</span> ({info.var_name === 'x' ? (strings.dir === 'rtl' ? 'موجب' : '+') : '+'})</>],
-              ['0-', <><span className="math-ltr">0⁻</span> ({info.var_name === 'x' ? (strings.dir === 'rtl' ? 'سالب' : '−') : '−'})</>],
+              ['0+', strings.denZeroPlus],
+              ['0-', strings.denZeroMinus],
               ['split', strings.denSplit],
             ].map(([val, label]) => (
               <button

@@ -157,15 +157,19 @@ _AR_LABELS: dict[str, str] = {
 _AR_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^First check: form (.+?)\.(\s*Watch out for sign traps or tools that are not needed\.)?$"),
-        lambda m: f"الفحص الأول: شكل {m.group(1)}." + (" انتبه لفخاخ الإشارة والأدوات غير الضرورية." if m.group(2) else ""),
+        lambda m: (
+            "الفحص الأول: شكل غير محدد " if "Not an indeterminate" not in m.group(1) else "الفحص الأول: "
+        ) + (
+            "ليست شكلاً غير محدد (تعويض مباشر)." if "Not an indeterminate" in m.group(1) else f"{m.group(1)}."
+        ) + (" انتبه لفخاخ الإشارة والأدوات غير الضرورية." if m.group(2) else ""),
     ),
     (
         re.compile(r"^Requires (\d+) tools in strict order \(each step unlocks the next\)\.$"),
-        lambda m: f"تتطلب {m.group(1)} أدوات بترتيب صارم (كل خطوة تفتح التالية).",
+        lambda m: "تتطلب أداتين بترتيب صارم (كل خطوة تفتح التالية)." if m.group(1) == "2" else f"تتطلب {m.group(1)} أدوات بترتيب صارم (كل خطوة تفتح التالية).",
     ),
     (
         re.compile(r"^Requires (\d+) independent tools \(numerator/denominator order is free\)\.$"),
-        lambda m: f"تتطلب {m.group(1)} أدوات مستقلة (ترتيب البسط/المقام حر).",
+        lambda m: "تتطلب أداتين مستقلتين (ترتيب البسط/المقام حر)." if m.group(1) == "2" else f"تتطلب {m.group(1)} أدوات مستقلة (ترتيب البسط/المقام حر).",
     ),
     (
         re.compile(r"^Multiply by (.+) \(correct sign\)$"),
@@ -240,16 +244,36 @@ _AR_PATTERNS: list[tuple[re.Pattern[str], Any]] = [
         lambda m: f"جاهزة للتقييم المباشر ({m.group(1)}).",
     ),
     (
+        re.compile(r"^Opposite sign near target \(e\.g\. √\(x²\) = \|x\| = −x for x < 0\)\. At ([xnt])=([^:]+): ([^ ]+) vs ([^.]+)\.$"),
+        lambda m: f"فخ إشارة بجوار النقطة (تذكّر: √(x²) = |x| = −x عندما x < 0). عند {m.group(1)}={m.group(2)}: {m.group(3)} مقابل {m.group(4)}.",
+    ),
+    (
         re.compile(r"^Opposite sign near target \(e\.g\. √\(x²\) = \|x\| = −x for x < 0\)\. (.+)\.$"),
         lambda m: f"فخ إشارة بجوار النقطة (تذكّر: √(x²) = |x| = −x عندما x < 0). {m.group(1)}.",
+    ),
+    (
+        re.compile(r"^Local part shares the same limit, but substituting it inside an indeterminate form breaks the global limit! At ([xnt])=([^:]+): ([^ ]+) vs ([^.]+)\.$"),
+        lambda m: f"تعويض جزئي غير مشروع! الجزء المحلي يملك نفس النهاية، لكن استبداله داخل شكل غير محدد يُفسد النهاية الكلية. عند {m.group(1)}={m.group(2)}: {m.group(3)} مقابل {m.group(4)}.",
     ),
     (
         re.compile(r"^Local part shares the same limit, but substituting it inside an indeterminate form breaks the global limit! (.+)\.$"),
         lambda m: f"تعويض جزئي غير مشروع! الجزء المحلي يملك نفس النهاية، لكن استبداله داخل شكل غير محدد يُفسد النهاية الكلية. {m.group(1)}.",
     ),
     (
+        re.compile(r"^Not equivalent! Check sign at −∞ \(√\(x²\) = \|x\| = −x for x < 0\)\. Counterexample — At ([xnt])=([^:]+): ([^ ]+) vs ([^.]+)\.$"),
+        lambda m: f"التحويل غير مكافئ! تحقّق من الإشارة عند −∞ (√(x²) = |x| = −x لأن x < 0). مثال مضاد — عند {m.group(1)}={m.group(2)}: {m.group(3)} مقابل {m.group(4)}.",
+    ),
+    (
+        re.compile(r"^Not equivalent! Counterexample — At ([xnt])=([^:]+): ([^ ]+) vs ([^.]+)\.$"),
+        lambda m: f"التحويل غير مكافئ! مثال مضاد — عند {m.group(1)}={m.group(2)}: {m.group(3)} مقابل {m.group(4)}.",
+    ),
+    (
         re.compile(r"^Not equivalent! Counterexample — (.+)\.$"),
         lambda m: f"التحويل غير مكافئ! مثال مضاد — {m.group(1)}.",
+    ),
+    (
+        re.compile(r"^Could not evaluate directly \((.+)\)\. Try the Squeeze Theorem sandbox g\(x\) ≤ f\(x\) ≤ h\(x\)\.$"),
+        lambda m: f"تعذّر التقييم المباشر ({m.group(1)}). جرّب تبويب التأطير g(x) ≤ f(x) ≤ h(x).",
     ),
     (
         re.compile(r"^At ([xnt])=([^:]+): ([^ ]+) vs (.+)$"),
@@ -404,7 +428,6 @@ def localize_text(text: str, lang: str = "ar") -> str:
     if not raw or lang == "en":
         return raw
     if lang == "fr":
-        # Minimal key FR mappings while keeping technical expressions readable
         fr_map = {
             "One tool is enough to solve this limit.": "Un seul outil suffit pour résoudre cette limite.",
             "Whole Expression": "Expression entière",
@@ -417,8 +440,24 @@ def localize_text(text: str, lang: str = "ar") -> str:
             "± Sign Trap": "Piège signe ±",
             "⚠ Partial Lim": "Lim. partielle",
             "≠ Wrong": "Non éq. ≠",
+            "Boss Shield active: 0/0! Factor, Conjugate, or Cancel to shatter it.": "Bouclier actif : F.I. 0/0 ! Factorisez, conjuguez ou simplifiez.",
+            "Boss Shield active: ∞/∞! Pull out dominant terms and cancel.": "Bouclier actif : F.I. ∞/∞ ! Factorisez le terme dominant et simplifiez.",
+            "Boss Shield active: ∞ − ∞! Try Conjugate, Dominant Term, or ±Pivot.": "Bouclier actif : F.I. ∞ − ∞ ! Essayez le conjugué ou le terme dominant.",
+            "Boss Shield active: 0 · ∞! Rewrite as a fraction or substitute t.": "Bouclier actif : F.I. 0 · ∞ ! Réécrivez en fraction ou substituez t.",
+            "Shield cleared! Check denominator sign (0+ or 0−) with Evaluate.": "Forme levée ! Vérifiez le signe du dénominateur (0⁺ / 0⁻).",
+            "Oscillating bounds detected! Use the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x) to resolve it.": "Oscillation détectée ! Utilisez le théorème des gendarmes g(x) ≤ f(x) ≤ h(x).",
         }
-        return fr_map.get(raw, raw)
+        if raw in fr_map:
+            return fr_map[raw]
+        fr_m = re.match(r"^First check: form (.+?)\.(\s*Watch out for sign traps or tools that are not needed\.)?$", raw)
+        if fr_m:
+            form_txt = "Pas une F.I. (substitution directe)" if "Not an indeterminate" in fr_m.group(1) else fr_m.group(1)
+            warn = " Attention aux pièges de signe." if fr_m.group(2) else ""
+            return f"Premier contrôle : {form_txt}.{warn}"
+        fr_req = re.match(r"^Requires (\d+) (tools in strict order|independent tools)", raw)
+        if fr_req:
+            return f"Nécessite {fr_req.group(1)} outils ({'ordre strict' if 'strict' in fr_req.group(2) else 'ordre libre'})."
+        return raw
     # Arabic
     if raw in _AR_EXACT:
         return _AR_EXACT[raw]
@@ -460,12 +499,21 @@ def localize_shield(shield: dict[str, Any], lang: str = "ar") -> dict[str, Any]:
     out = dict(shield)
     if "form_summary" in out:
         out["form_summary"] = localize_text(str(out["form_summary"]), lang)
-    if out.get("label") == "Active" and lang == "ar":
-        out["label"] = "نشط"
-    elif out.get("label") == "Ready ✓" and lang == "ar":
-        out["label"] = "جاهز ✓"
-    elif out.get("label") == "Ready ✓ (0)" and lang == "ar":
-        out["label"] = "جاهز ✓ (0)"
+    lbl = str(out.get("label") or "")
+    if lang == "ar":
+        if lbl == "Active":
+            out["label"] = "نشط"
+        elif lbl == "Ready ✓":
+            out["label"] = "جاهز ✓"
+        elif lbl.startswith("Ready ✓ (") and lbl.endswith(")"):
+            out["label"] = f"جاهز ✓ {lbl[len('Ready ✓ '):]}"
+    elif lang == "fr":
+        if lbl == "Active":
+            out["label"] = "Actif"
+        elif lbl == "Ready ✓":
+            out["label"] = "Prêt ✓"
+        elif lbl.startswith("Ready ✓ (") and lbl.endswith(")"):
+            out["label"] = f"Prêt ✓ {lbl[len('Ready ✓ '):]}"
     return out
 
 

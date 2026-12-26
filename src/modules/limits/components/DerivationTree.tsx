@@ -76,7 +76,18 @@ export function DerivationTree({
     try {
       await navigator.clipboard.writeText(txt);
     } catch {
-      // Fallback ignored
+      // Fallback for restricted WebView2 / HTTP contexts
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(ta);
+      }
     }
     setCopiedMode(mode);
     setTimeout(() => setCopiedMode(null), 1600);

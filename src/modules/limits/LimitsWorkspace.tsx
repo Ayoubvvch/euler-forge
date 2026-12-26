@@ -121,7 +121,18 @@ export function LimitsWorkspace({
   const [shatterSeq, setShatterSeq] = useState(0);
   const [slashEvent, setSlashEvent] = useState<{ seq: number; idA: string; idB: string } | null>(null);
   const slashSeqRef = useRef(0);
+  const telemetrySeqRef = useRef(0);
+  const replayTimersRef = useRef<number[]>([]);
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   const [usedReveal, setUsedReveal] = useState(false);
+
+  const clearReplayTimers = useCallback(() => {
+    for (const id of replayTimersRef.current) window.clearTimeout(id);
+    replayTimersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearReplayTimers(), [clearReplayTimers]);
 
   // Panels & Modals
   const [showRightPanel, setShowRightPanel] = useState(true);
@@ -170,6 +181,7 @@ export function LimitsWorkspace({
 
   const refreshSideTelemetry = useCallback(
     async (origAst: LimitAstState, currAst: LimitAstState, lowR = lowerRaw, upR = upperRaw) => {
+      const seq = ++telemetrySeqRef.current;
       const tStr = targetSympyString(currAst);
       const [optRes, prRes, micRes] = await Promise.allSettled([
         casRpc<{ ok: boolean; options: SandboxOptions }>('get_options', {
@@ -195,6 +207,8 @@ export function LimitsWorkspace({
           upper_raw: upR,
         }),
       ]);
+      // Drop stale responses if a newer action/boss already fired
+      if (seq !== telemetrySeqRef.current) return;
       if (optRes.status === 'fulfilled') setOptions(optRes.value.options);
       if (prRes.status === 'fulfilled') setProbes(prRes.value.probes || {});
       if (micRes.status === 'fulfilled') setMicroscope({ table: micRes.value.table, plot: micRes.value.plot });
@@ -204,6 +218,7 @@ export function LimitsWorkspace({
 
   const startSession = useCallback(
     async (tech: string, diff: number, explicitSeed?: string) => {
+      clearReplayTimers();
       setBusy(true);
       setBootError(null);
       setSelectedId(null);
@@ -369,8 +384,13 @@ export function LimitsWorkspace({
 
         if (isTrap) {
           synthFx.playTrap();
-          onUpdateProgress(recordTrapCaught(progress, meta?.technique || technique));
+          onUpdateProgress(recordTrapCaught(progressRef.current, meta?.technique || technique));
         }
+
+        // Transforming the expression invalidates prior sign/squeeze verification
+        setSignStudyPassed(false);
+        setSqueezePassed(false);
+        setLastAudit(null);
 
         const noteTxt = isTrap ? orRes.oracle.note : defaultNote || orRes.oracle.note;
         const nextDag = pushStep(dag, {
@@ -385,11 +405,12 @@ export function LimitsWorkspace({
         setDag(nextDag);
         setFeedback({ text: noteTxt || shRes.shield.form_summary, kind: isTrap ? 'trap' : 'ok' });
         await refreshSideTelemetry(rootNode.astState, nextAst);
-      } catch {
+      } catch (err) {
+        setFeedback({ text: err instanceof Error ? err.message : 'Verification error', kind: 'warn' });
         setDag(pushStep(dag, { astState: nextAst, label, note: defaultNote, noteKind: 'info' }));
       }
     },
-    [dag, curAst, rootNode, progress, onUpdateProgress, meta?.technique, technique, refreshSideTelemetry]
+    [dag, curAst, rootNode, onUpdateProgress, meta?.technique, technique, refreshSideTelemetry, lang]
   );
 
   const handleGlobalAction = useCallback(
@@ -429,12 +450,16 @@ export function LimitsWorkspace({
 
         if (isTrap) {
           synthFx.playTrap();
-          onUpdateProgress(recordTrapCaught(progress, meta?.technique || technique));
+          onUpdateProgress(recordTrapCaught(progressRef.current, meta?.technique || technique));
         } else if (action === 'cancel') {
           synthFx.playSlash();
         } else {
           synthFx.playTransform();
         }
+
+        setSignStudyPassed(false);
+        setSqueezePassed(false);
+        setLastAudit(null);
 
         const nextDag = pushStep(dag, {
           astState: res.astState,
@@ -454,7 +479,7 @@ export function LimitsWorkspace({
         setBusy(false);
       }
     },
-    [dag, curAst, rootNode, progress, onUpdateProgress, meta?.technique, technique, refreshSideTelemetry]
+    [dag, curAst, rootNode, onUpdateProgress, meta?.technique, technique, refreshSideTelemetry, lang]
   );
 
   const handleNodeAction = useCallback(
@@ -635,7 +660,7 @@ export function LimitsWorkspace({
             const stepsCount = Object.keys(dag.nodes).length;
             const isPerfect = (auditObj?.score_20 ?? 0) === 20;
             onUpdateProgress(
-              recordBossVictory(progress, meta?.technique || technique, stepsCount, usedReveal, isPerfect)
+              recordBossVictory(progressRef.current, meta?.technique || technique, stepsCount, usedReveal, isPerfect)
             );
           } else {
             synthFx.playSelect();
@@ -772,7 +797,7 @@ export function LimitsWorkspace({
         await finalizeEvaluation(true, audRes.audit, true);
       } else {
         synthFx.playTrap();
-        onUpdateProgress(recordTrapCaught(progress, meta?.technique || technique));
+        onUpdateProgress(recordTrapCaught(progressRef.current, meta?.technique || technique));
       }
       return { passed: res.passed, note: res.note };
     },
@@ -806,7 +831,7 @@ export function LimitsWorkspace({
         setLastSolvedRanked(true);
         synthFx.playShatter();
         setShatterSeq((s) => s + 1);
-        onUpdateProgress(recordBossVictory(progress, meta?.technique || technique, Object.keys(dag.nodes).length, usedReveal, true));
+        onUpdateProgress(recordBossVictory(progressRef.current, meta?.technique || technique, Object.keys(dag.nodes).length, usedReveal, true));
         setDag(
           pushStep(dag, {
             astState: curAst,
@@ -851,10 +876,11 @@ export function LimitsWorkspace({
     } catch {
       // ignore
     }
-  }, [curAst, meta?.seed]);
+  }, [curAst, meta?.seed, lang]);
 
   const handleReplay = useCallback(() => {
     if (!dag) return;
+    clearReplayTimers();
     const ids: string[] = [];
     let c: string | null = dag.currentId;
     while (c) {
@@ -863,11 +889,12 @@ export function LimitsWorkspace({
     }
     if (ids.length <= 1) return;
     ids.forEach((id, i) => {
-      setTimeout(() => {
+      const tid = window.setTimeout(() => {
         setDag((prev) => (prev ? jumpToNode(prev, id) : prev));
       }, i * 520);
+      replayTimersRef.current.push(tid);
     });
-  }, [dag]);
+  }, [dag, clearReplayTimers]);
 
   // Global Desktop Keyboard Shortcuts
   useEffect(() => {
@@ -1080,13 +1107,45 @@ export function LimitsWorkspace({
           {/* Left: Derivation Tree */}
           <DerivationTree
             dag={dag}
-            justifications={lastAudit?.justifications_ar ?? []}
+            justifications={lastAudit?.justifications ?? lastAudit?.justifications_ar ?? []}
             strings={strings}
-            onUndo={() => setDag((d) => (d ? undoDag(d) : d))}
-            onRedo={() => setDag((d) => (d ? redoDag(d) : d))}
-            onReset={() => setDag((d) => (d ? createDag(d.nodes[d.rootId].astState, d.nodes[d.rootId].shield, meta?.seed || 'Start') : d))}
-            onJump={(id) => setDag((d) => (d ? jumpToNode(d, id) : d))}
-            onForkFromRoot={() => setDag((d) => (d ? forkFromRoot(d) : d))}
+            onUndo={() => {
+              clearReplayTimers();
+              setSignStudyPassed(false);
+              setSqueezePassed(false);
+              setDag((d) => (d ? undoDag(d) : d));
+            }}
+            onRedo={() => {
+              clearReplayTimers();
+              setSignStudyPassed(false);
+              setSqueezePassed(false);
+              setDag((d) => (d ? redoDag(d) : d));
+            }}
+            onReset={() => {
+              clearReplayTimers();
+              setSelectedId(null);
+              setPairIds([]);
+              setSignStudyPassed(false);
+              setSqueezePassed(false);
+              setLastAudit(null);
+              setSqueezeResult(null);
+              setDag((d) => (d ? createDag(d.nodes[d.rootId].astState, d.nodes[d.rootId].shield, meta?.seed || 'Start') : d));
+            }}
+            onJump={(id) => {
+              clearReplayTimers();
+              setSignStudyPassed(false);
+              setSqueezePassed(false);
+              setDag((d) => (d ? jumpToNode(d, id) : d));
+            }}
+            onForkFromRoot={() => {
+              clearReplayTimers();
+              setSelectedId(null);
+              setPairIds([]);
+              setSignStudyPassed(false);
+              setSqueezePassed(false);
+              setLastAudit(null);
+              setDag((d) => (d ? forkFromRoot(d) : d));
+            }}
             onReplay={handleReplay}
           />
 
@@ -1116,7 +1175,13 @@ export function LimitsWorkspace({
               onApplyDragMove={(dragId, t) => void handleDragMove(dragId, t)}
               onContextAction={(nid, rule) => void handleNodeAction(nid, rule)}
               onNextBoss={() => void startSession(technique, difficulty)}
-              onForkAnotherWay={() => setDag((d) => (d ? forkFromRoot(d) : d))}
+              onForkAnotherWay={() => {
+                clearReplayTimers();
+                setSignStudyPassed(false);
+                setSqueezePassed(false);
+                setLastAudit(null);
+                setDag((d) => (d ? forkFromRoot(d) : d));
+              }}
             />
 
             {feedback && (

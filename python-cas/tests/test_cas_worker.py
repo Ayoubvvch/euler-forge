@@ -284,6 +284,82 @@ class TestCasWorker(unittest.TestCase):
         self.assertEqual(aud_ok["score_20"], 20)
         self.assertGreaterEqual(len(aud_ok["justifications_ar"]), 2)
 
+    def test_v12_maintenance_regressions(self) -> None:
+        # 1. Alternating (-1)^n sequence limits must not raise NotImplementedError (w20!)
+        w20 = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "((-1)^n + 3*n)/(n + 2)", "var_name": "n", "point_raw": "+oo", "side": "both", "lang": "ar"},
+        )
+        self.assertTrue(w20["ok"])
+        ev20 = dispatch_rpc(
+            "evaluate_limit",
+            {"ast": w20["astState"]["body"], "var_name": "n", "target_str": "+oo", "direction": "BOTH", "lang": "ar"},
+        )
+        self.assertTrue(ev20["ok"])
+        self.assertTrue(ev20["shattered"])
+        self.assertEqual(ev20["value"], "3")
+
+        # Pure oscillating (-1)^n must report oscillates instead of crashing
+        osc = dispatch_rpc("parse_expr", {"raw": "(-1)^n", "var_name": "n"})["ast"]
+        ev_osc = dispatch_rpc(
+            "evaluate_limit",
+            {"ast": osc, "var_name": "n", "target_str": "+oo", "direction": "BOTH", "lang": "ar"},
+        )
+        self.assertTrue(ev_osc["ok"])
+        self.assertFalse(ev_osc["shattered"])
+        self.assertEqual(ev_osc["value"], "oscillates")
+
+        # 2. Negated fraction -1/(x-2)^2 must classify as NEED_SIGN (not READY!)
+        neg_f = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "-1/(x - 2)^2", "var_name": "x", "point_raw": "2", "side": "both", "lang": "ar"},
+        )
+        self.assertEqual(neg_f["shield"]["code"], "NEED_SIGN")
+        neg_sign = dispatch_rpc(
+            "sign_study_info",
+            {"ast": neg_f["astState"]["body"], "var_name": "x", "target_str": "2", "direction": "BOTH", "lang": "ar"},
+        )["signStudy"]
+        self.assertEqual(neg_sign["num_sign"], "-")
+        self.assertEqual(neg_sign["expected_den"], "0+")
+        self.assertEqual(neg_sign["expected_final"], "-oo")
+
+        # 3. parse_user_expr supports sin^2(x), cos^2(x), and multiple |...| pairs
+        p_sin2 = dispatch_rpc("parse_expr", {"raw": "sin^2(x)/x^2", "var_name": "x"})
+        self.assertTrue(p_sin2["ok"])
+        p_abs = dispatch_rpc("parse_expr", {"raw": "|x| + |x - 1|", "var_name": "x"})
+        self.assertTrue(p_abs["ok"])
+
+        # 4. reveal_solution returns genuine generator steps (not just SymPy Evaluation fallback!)
+        sess = dispatch_rpc("create_session", {"technique": "sqrt_conjugate", "difficulty": 2, "lang": "ar"})
+        st = sess["astState"]
+        t_s = st["target"].get("name") or st["target"].get("value") or "0"
+        rev = dispatch_rpc(
+            "reveal_solution",
+            {"seed": sess["meta"]["seed"], "ast": st["body"], "var_name": st["variable"], "target_str": t_s, "direction": st["dir"], "lang": "ar"},
+        )
+        self.assertTrue(rev["ok"])
+        self.assertGreaterEqual(len(rev["steps"]), 2)
+        self.assertNotEqual(rev["steps"][0]["title"], "SymPy Evaluation")
+
+        # 5. croissance_comparee rejects generic finite point (x -> 0)
+        g_ast = dispatch_rpc("parse_expr", {"raw": "exp(x)/x^2", "var_name": "x"})["ast"]
+        with self.assertRaises(ValueError):
+            dispatch_rpc(
+                "transform_local",
+                {"full_ast": g_ast, "sub_ast": g_ast, "rule": "croissance_comparee", "var_name": "x", "target_str": "0", "direction": "BOTH"},
+            )
+
+        # 6. Arabic oracle counterexample note has no leftover English "At x="
+        a = dispatch_rpc("parse_expr", {"raw": "sqrt(x^2) + x", "var_name": "x"})["ast"]
+        b_bad = dispatch_rpc("parse_expr", {"raw": "x + x", "var_name": "x"})["ast"]
+        or_bad = dispatch_rpc(
+            "verify_oracle",
+            {"ast_a": a, "ast_b": b_bad, "var_name": "x", "target_str": "-oo", "direction": "BOTH", "lang": "ar"},
+        )["oracle"]
+        self.assertEqual(or_bad["status"], "WRONG_MOVE")
+        self.assertNotIn("At x=", or_bad["note"])
+        self.assertIn("عند x=", or_bad["note"])
+
 
 if __name__ == "__main__":
     unittest.main()

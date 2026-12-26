@@ -539,14 +539,61 @@ def _real_odd_root_rewrite(expr: sp.Expr, var: sp.Symbol, pt: sp.Expr) -> sp.Exp
 
 
 def _real_limit(expr: sp.Expr, var: sp.Symbol, pt: sp.Expr, d: str) -> sp.Expr:
-    """Compute real-valued limit avoiding SymPy complex branch cuts for odd roots at -oo."""
+    """Compute real-valued limit avoiding SymPy complex branch cuts for odd roots at -oo and (-1)^n sequences."""
     ev = _eval_clean(expr)
     if pt == -sp.oo and any(isinstance(p.exp, sp.Rational) and p.exp.q >= 3 and p.exp.q % 2 == 1 for p in ev.atoms(sp.Pow)):
         fixed = _real_odd_root_rewrite(ev, var, pt)
         u_syms = [s for s in fixed.free_symbols if s.name == "_u_pos"]
         if u_syms:
             return sp.limit(fixed, u_syms[0], sp.oo, "+")
-    return sp.limit(ev, var, pt, d if d in ("+", "-") else "+")
+
+    def _has_alt_pow(e: sp.Expr) -> bool:
+        for p in e.atoms(sp.Pow):
+            if p.exp.has(var) and p.base.is_number and p.base.is_real:
+                try:
+                    if float(sp.N(p.base)) < 0:
+                        return True
+                except Exception:
+                    pass
+        return False
+
+    if var == N and pt == sp.oo and _has_alt_pow(ev):
+        k = sp.Symbol("_k_pos", integer=True, positive=True)
+        try:
+            e_even = sp.simplify(ev.subs(var, 2 * k))
+            e_odd = sp.simplify(ev.subs(var, 2 * k + 1))
+            l_even = sp.limit(e_even, k, sp.oo, "+")
+            l_odd = sp.limit(e_odd, k, sp.oo, "+")
+            if l_even == l_odd or (
+                not isinstance(l_even, (sp.Limit, sp.AccumBounds))
+                and not isinstance(l_odd, (sp.Limit, sp.AccumBounds))
+                and sp.simplify(l_even - l_odd) == 0
+            ):
+                return l_even
+            if (
+                not isinstance(l_even, (sp.Limit, sp.AccumBounds))
+                and not isinstance(l_odd, (sp.Limit, sp.AccumBounds))
+                and l_even.is_real
+                and l_odd.is_real
+            ):
+                lo = sp.Min(l_even, l_odd)
+                hi = sp.Max(l_even, l_odd)
+                return sp.AccumBounds(lo, hi)
+        except Exception:
+            pass
+
+    try:
+        return sp.limit(ev, var, pt, d if d in ("+", "-") else "+")
+    except NotImplementedError:
+        if var == N and pt == sp.oo:
+            k = sp.Symbol("_k_pos", integer=True, positive=True)
+            l_even = sp.limit(sp.simplify(ev.subs(var, 2 * k)), k, sp.oo, "+")
+            l_odd = sp.limit(sp.simplify(ev.subs(var, 2 * k + 1)), k, sp.oo, "+")
+            if l_even == l_odd:
+                return l_even
+            if l_even.is_real and l_odd.is_real:
+                return sp.AccumBounds(sp.Min(l_even, l_odd), sp.Max(l_even, l_odd))
+        raise
 
 
 def inspect_form(expr: sp.Expr, var: sp.Symbol, point_kind: str, point_sympy: str, side: str) -> dict[str, str]:
@@ -732,11 +779,31 @@ def parse_user_expr(raw: str, var_name: str = "x") -> sp.Expr:
             raise ValueError("Unclosed parenthesis in cbrt(...)")
         inner = s[p_open + 1 : p_close]
         s = f"{s[:m.start()]}(({inner})**(1/3)){s[p_close + 1:]}"
-    # Handle |...| simple vertical bars
-    if s.count("|") == 2:
-        p1 = s.find("|")
-        p2 = s.find("|", p1 + 1)
-        s = f"{s[:p1]}Abs({s[p1+1:p2]}){s[p2+1:]}"
+    # Convert sin^2(u), cos^3(u), tan^2(u), ln^2(u), log^2(u) -> (fn(u))**k
+    for fn in ("sin", "cos", "tan", "ln", "log"):
+        fn_pat = re.compile(rf"\b{fn}\s*\^\s*(\d+)\s*\(")
+        while True:
+            m = fn_pat.search(s)
+            if not m:
+                break
+            p_open = m.end() - 1
+            p_close = _find_matching_paren(s, p_open)
+            if p_close == -1:
+                raise ValueError(f"Unclosed parenthesis in {fn}^{m.group(1)}(...)")
+            inner = s[p_open + 1 : p_close]
+            exp_k = m.group(1)
+            s = f"{s[:m.start()]}(({fn}({inner}))**{exp_k}){s[p_close + 1:]}"
+    # Handle one or more |...| vertical-bar pairs (e.g. |x| + |x - 1|)
+    if s.count("|") >= 2 and s.count("|") % 2 == 0:
+        out_chars: list[str] = []
+        in_abs = False
+        for ch in s:
+            if ch == "|":
+                out_chars.append(")" if in_abs else "Abs(")
+                in_abs = not in_abs
+            else:
+                out_chars.append(ch)
+        s = "".join(out_chars)
     py = s.replace(" ", "").replace("^", "**")
     py = re.sub(r"(\d)(?=[A-Za-z(])", r"\1*", py)
     py = re.sub(r"\)(?=[A-Za-z0-9(])", r")*", py)

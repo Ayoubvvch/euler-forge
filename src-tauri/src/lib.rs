@@ -74,8 +74,19 @@ impl CasManager {
             c.arg("--stdio");
             c
         } else {
-            // Development fallback: run Python script directly
-            let script = PathBuf::from("python-cas/cas_worker.py");
+            // Development fallback: locate python-cas/cas_worker.py from cwd, parent, or crate root
+            let mut script_candidates = vec![
+                PathBuf::from("python-cas/cas_worker.py"),
+                PathBuf::from("../python-cas/cas_worker.py"),
+            ];
+            let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            if let Some(root) = manifest_dir.parent() {
+                script_candidates.push(root.join("python-cas").join("cas_worker.py"));
+            }
+            let script = script_candidates
+                .into_iter()
+                .find(|p| p.exists())
+                .unwrap_or_else(|| PathBuf::from("python-cas/cas_worker.py"));
             let py_bin = if cfg!(target_os = "windows") {
                 "python"
             } else {
@@ -88,7 +99,7 @@ impl CasManager {
 
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
 
         #[cfg(target_os = "windows")]
         {
@@ -106,6 +117,33 @@ impl CasManager {
             .stdout
             .take()
             .ok_or_else(|| "Failed to open CAS stdout".to_string())?;
+        let stderr_tail = Arc::new(Mutex::new(String::new()));
+        if let Some(se) = child.stderr.take() {
+            let tail_clone = Arc::clone(&stderr_tail);
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut reader = se;
+                let mut buf = [0u8; 512];
+                while let Ok(n) = reader.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    if let Ok(mut guard) = tail_clone.lock() {
+                        let chunk = String::from_utf8_lossy(&buf[..n]);
+                        guard.push_str(&chunk);
+                        if guard.len() > 2048 {
+                            let drop_to = guard.len() - 2048;
+                            let safe_start = guard
+                                .char_indices()
+                                .find(|(idx, _)| *idx >= drop_to)
+                                .map(|(idx, _)| idx)
+                                .unwrap_or(guard.len());
+                            guard.drain(..safe_start);
+                        }
+                    }
+                }
+            });
+        }
         let mut stdout = BufReader::new(stdout_raw);
 
         // Wait for {"event":"ready"} handshake line
@@ -115,7 +153,20 @@ impl CasManager {
             .map_err(|e| format!("CAS handshake read failed: {e}"))?;
         if !ready_line.contains("ready") {
             let _ = child.kill();
-            return Err(format!("Unexpected CAS handshake: {}", ready_line.trim()));
+            let _ = child.wait();
+            let detail = stderr_tail
+                .lock()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            return if detail.is_empty() {
+                Err(format!("Unexpected CAS handshake: {}", ready_line.trim()))
+            } else {
+                Err(format!(
+                    "Unexpected CAS handshake: {} ({})",
+                    ready_line.trim(),
+                    detail
+                ))
+            };
         }
 
         Ok(CasProcess {
