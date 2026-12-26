@@ -538,14 +538,113 @@ def _real_odd_root_rewrite(expr: sp.Expr, var: sp.Symbol, pt: sp.Expr) -> sp.Exp
     return sub
 
 
+def _real_odd_root_branch(expr: sp.Expr, var: sp.Symbol, pt: sp.Expr, d: str) -> sp.Expr:
+    """Replace odd roots whose radicand is negative near (pt, d) with -((-rad)**(1/q)) for exact real limits."""
+    def _is_odd_root(node: sp.Expr) -> bool:
+        return (
+            isinstance(node, sp.Pow)
+            and isinstance(node.exp, sp.Rational)
+            and node.exp.p == 1
+            and node.exp.q >= 3
+            and node.exp.q % 2 == 1
+        )
+
+    if not any(_is_odd_root(p) for p in expr.atoms(sp.Pow)):
+        return expr
+
+    if pt == sp.oo:
+        probe_x = 1e5
+    elif pt == -sp.oo:
+        probe_x = -1e5
+    else:
+        try:
+            pt_f = float(complex(sp.N(pt, 30)).real)
+            probe_x = pt_f - 1e-4 if d == "-" else pt_f + 1e-4
+        except Exception:
+            return expr
+
+    def _eval_real_num(node: sp.Expr) -> float | None:
+        if isinstance(node, sp.Number):
+            return float(node)
+        if node == var:
+            return probe_x
+        if node == sp.pi:
+            return math.pi
+        if node == sp.E:
+            return math.e
+        if _is_odd_root(node):
+            iv = _eval_real_num(node.base)
+            if iv is None:
+                return None
+            q = int(node.exp.q)
+            return -((-iv) ** (1.0 / q)) if iv < 0 else (iv ** (1.0 / q))
+        if isinstance(node, sp.Add):
+            vals = [_eval_real_num(a) for a in node.args]
+            return None if any(v is None for v in vals) else sum(vals)  # type: ignore[arg-type]
+        if isinstance(node, sp.Mul):
+            prod = 1.0
+            for a in node.args:
+                v = _eval_real_num(a)
+                if v is None:
+                    return None
+                prod *= v
+            return prod
+        if isinstance(node, sp.Pow):
+            bv = _eval_real_num(node.base)
+            ev = _eval_real_num(node.exp)
+            if bv is None or ev is None:
+                return None
+            if bv < 0 and isinstance(node.exp, sp.Rational) and node.exp.q % 2 == 1:
+                mag = (-bv) ** (float(node.exp.p) / float(node.exp.q))
+                return -mag if node.exp.p % 2 == 1 else mag
+            if bv < 0 and not node.exp.is_Integer:
+                return None
+            if bv == 0 and ev <= 0:
+                return None
+            try:
+                return bv ** ev
+            except Exception:
+                return None
+        try:
+            cv = complex(node.subs(var, sp.Float(probe_x, 30)).evalf(30))
+            if abs(cv.imag) > 1e-8 or not math.isfinite(cv.real):
+                return None
+            return cv.real
+        except Exception:
+            return None
+
+    # Rewrite innermost odd roots first so nested roots resolve cleanly
+    def _depth(n: sp.Basic) -> int:
+        return 0 if not n.args else 1 + max(_depth(a) for a in n.args)
+
+    cur = expr
+    for _ in range(12):
+        odd_roots = sorted([p for p in cur.atoms(sp.Pow) if _is_odd_root(p)], key=_depth)
+        changed = False
+        for p in odd_roots:
+            pv = _eval_real_num(p.base)
+            if pv is not None and pv < -1e-12:
+                repl = -sp.Pow(sp.expand(-p.base), p.exp)
+                cur = cur.subs(p, repl)
+                changed = True
+                break
+        if not changed:
+            break
+    return cur
+
+
 def _real_limit(expr: sp.Expr, var: sp.Symbol, pt: sp.Expr, d: str) -> sp.Expr:
-    """Compute real-valued limit avoiding SymPy complex branch cuts for odd roots at -oo and (-1)^n sequences."""
+    """Compute real-valued limit avoiding SymPy complex branch cuts for odd roots (at -oo, +oo, & finite points) and (-1)^n sequences."""
     ev = _eval_clean(expr)
-    if pt == -sp.oo and any(isinstance(p.exp, sp.Rational) and p.exp.q >= 3 and p.exp.q % 2 == 1 for p in ev.atoms(sp.Pow)):
-        fixed = _real_odd_root_rewrite(ev, var, pt)
-        u_syms = [s for s in fixed.free_symbols if s.name == "_u_pos"]
-        if u_syms:
-            return sp.limit(fixed, u_syms[0], sp.oo, "+")
+    d_eff = d if d in ("+", "-") else "+"
+    if any(isinstance(p.exp, sp.Rational) and p.exp.q >= 3 and p.exp.q % 2 == 1 for p in ev.atoms(sp.Pow)):
+        if pt == -sp.oo:
+            fixed = _real_odd_root_rewrite(ev, var, pt)
+            u_syms = [s for s in fixed.free_symbols if s.name == "_u_pos"]
+            if u_syms:
+                return sp.limit(fixed, u_syms[0], sp.oo, "+")
+        else:
+            ev = _real_odd_root_branch(ev, var, pt, d_eff)
 
     def _has_alt_pow(e: sp.Expr) -> bool:
         for p in e.atoms(sp.Pow):

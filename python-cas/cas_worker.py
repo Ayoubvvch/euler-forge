@@ -387,6 +387,9 @@ def _audit_proof_rigor(
     # Check 3: Denominator sign study completed when k/0±
     needs_sign = (shield_code == "NEED_SIGN") and (not squeeze_passed)
     sign_ok = (not needs_sign) or sign_study_passed
+    # Check 3b: Squeeze Theorem required when bounded oscillation is present (e.g. sin(x)/x at +oo, x*sin(1/x) at 0)
+    needs_squeeze = (shield_code == "NEED_SQUEEZE") and (not squeeze_passed)
+    squeeze_ok = not needs_squeeze
     # Check 4: Domain guard justification recorded when cancellation happened
     guard_ok = (not used_cancel) or (len(all_guards) > 0)
     # Check 5: No false |x|=+x at -oo
@@ -427,6 +430,17 @@ def _audit_proof_rigor(
                 "تمت دراسة الإشارة." if sign_ok else "الحالة k/0± تتطلب دراسة إشارة المقام (يمين/يسار) قبل إعطاء ∞.",
                 "Sign study verified." if sign_ok else "Case k/0± requires verifying denominator sign (0+/0−).",
                 "Signe vérifié." if sign_ok else "Étude de signe requise pour k/0±.",
+            ),
+        },
+        {
+            "id": "squeeze_proof",
+            "passed": squeeze_ok,
+            "required": needs_squeeze,
+            "title": _msg("مبرهنة التأطير (g ≤ f ≤ h)", "Squeeze Theorem Proof", "Théorème des gendarmes"),
+            "detail": _msg(
+                "تم التحقق بالتأطير." if squeeze_ok else "وجود تذبذب محدود (مثل sin(x)/x عند ∞ أو x·sin(1/x) عند 0) يتطلب إثبات النهاية بمبرهنة التأطير!",
+                "Squeeze proof satisfied." if squeeze_ok else "Bounded oscillation requires proving the limit in the Squeeze tab: g(x) ≤ f(x) ≤ h(x).",
+                "Preuve par encadrement validée." if squeeze_ok else "Oscillation bornée : utilisez le théorème des gendarmes g(x) ≤ f(x) ≤ h(x).",
             ),
         },
         {
@@ -499,6 +513,8 @@ def _audit_proof_rigor(
         score_20 -= min(8, 4 * trap_steps)
     if not sign_ok:
         score_20 -= 4
+    if not squeeze_ok:
+        score_20 -= 6
     if not guard_ok:
         score_20 -= 2
     if not root_sign_ok:
@@ -509,6 +525,7 @@ def _audit_proof_rigor(
     return {
         "can_shatter_strict": can_shatter_strict,
         "needs_sign_study": needs_sign and (not sign_study_passed),
+        "needs_squeeze": needs_squeeze,
         "score_20": score_20,
         "checks": checks,
         "guards": all_guards,

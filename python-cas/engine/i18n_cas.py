@@ -115,6 +115,7 @@ _AR_EXACT: dict[str, str] = {
     "Rewrote power u^v using exp(v · ln(u)) (valid for u > 0).": "تم تحويل القوة u^v إلى exp(v·ln(u)) (بشرط u > 0).",
     "Enter both lower bound g(x) and upper bound h(x).": "أدخل كلاً من الحد الأدنى g(x) والحد الأعلى h(x).",
     "Oscillating bounds detected! Use the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x) to resolve it.": "رُصد تذبذب! استعمل تبويب التأطير g(x) ≤ f(x) ≤ h(x) لحسم النهاية.",
+    "Bounded oscillation detected! Prove the limit using the Squeeze Theorem: g(x) ≤ f(x) ≤ h(x).": "رُصد تذبذب محدود! أثبت النهاية باستعمال مبرهنة التأطير: g(x) ≤ f(x) ≤ h(x).",
 }
 
 _AR_LABELS: dict[str, str] = {
@@ -446,6 +447,7 @@ def localize_text(text: str, lang: str = "ar") -> str:
             "Boss Shield active: 0 · ∞! Rewrite as a fraction or substitute t.": "Bouclier actif : F.I. 0 · ∞ ! Réécrivez en fraction ou substituez t.",
             "Shield cleared! Check denominator sign (0+ or 0−) with Evaluate.": "Forme levée ! Vérifiez le signe du dénominateur (0⁺ / 0⁻).",
             "Oscillating bounds detected! Use the Squeeze Theorem sandbox g(x) ≤ f(x) ≤ h(x) to resolve it.": "Oscillation détectée ! Utilisez le théorème des gendarmes g(x) ≤ f(x) ≤ h(x).",
+            "Bounded oscillation detected! Prove the limit using the Squeeze Theorem: g(x) ≤ f(x) ≤ h(x).": "Oscillation bornée détectée ! Prouvez la limite par le théorème des gendarmes : g(x) ≤ f(x) ≤ h(x).",
         }
         if raw in fr_map:
             return fr_map[raw]
@@ -505,6 +507,8 @@ def localize_shield(shield: dict[str, Any], lang: str = "ar") -> dict[str, Any]:
             out["label"] = "نشط"
         elif lbl == "Ready ✓":
             out["label"] = "جاهز ✓"
+        elif lbl == "Squeeze":
+            out["label"] = "تأطير"
         elif lbl.startswith("Ready ✓ (") and lbl.endswith(")"):
             out["label"] = f"جاهز ✓ {lbl[len('Ready ✓ '):]}"
     elif lang == "fr":
@@ -512,6 +516,8 @@ def localize_shield(shield: dict[str, Any], lang: str = "ar") -> dict[str, Any]:
             out["label"] = "Actif"
         elif lbl == "Ready ✓":
             out["label"] = "Prêt ✓"
+        elif lbl == "Squeeze":
+            out["label"] = "Gendarmes"
         elif lbl.startswith("Ready ✓ (") and lbl.endswith(")"):
             out["label"] = f"Prêt ✓ {lbl[len('Ready ✓ '):]}"
     return out

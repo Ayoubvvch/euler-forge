@@ -1,4 +1,4 @@
-import { X, CheckCircle2, AlertTriangle, ShieldAlert, Eye } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, ShieldAlert, Eye, ShieldCheck } from 'lucide-react';
 import type { ProofAuditResult } from '../../../core/ast/types';
 import type { I18nStrings } from '../../../ui/i18n';
 
@@ -7,9 +7,10 @@ interface ProofAuditModalProps {
   strings: I18nStrings;
   onClose: () => void;
   onFreePeek: () => void;
+  onOpenSqueeze?: () => void;
 }
 
-export function ProofAuditModal({ audit, strings, onClose, onFreePeek }: ProofAuditModalProps) {
+export function ProofAuditModal({ audit, strings, onClose, onFreePeek, onOpenSqueeze }: ProofAuditModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose} data-testid="proof-audit-modal">
       <div className="modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
@@ -92,9 +93,25 @@ export function ProofAuditModal({ audit, strings, onClose, onFreePeek }: ProofAu
             <Eye size={13} />
             {strings.freePeek}
           </button>
-          <button type="button" className="tool-btn green" onClick={onClose}>
-            {strings.continueTraining}
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {audit.needs_squeeze && onOpenSqueeze && (
+              <button
+                type="button"
+                className="tool-btn violet"
+                data-testid="btn-open-squeeze-from-audit"
+                onClick={() => {
+                  onClose();
+                  onOpenSqueeze();
+                }}
+              >
+                <ShieldCheck size={13} />
+                {strings.openSqueezeBtn}
+              </button>
+            )}
+            <button type="button" className="tool-btn green" onClick={onClose}>
+              {strings.continueTraining}
+            </button>
+          </div>
         </div>
       </div>
     </div>

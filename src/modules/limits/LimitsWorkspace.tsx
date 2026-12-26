@@ -1288,6 +1288,10 @@ export function LimitsWorkspace({
           strings={strings}
           onClose={() => setAuditModal(null)}
           onFreePeek={() => void finalizeEvaluation(false, auditModal)}
+          onOpenSqueeze={() => {
+            setShowRightPanel(true);
+            setRightTab('squeeze');
+          }}
         />
       )}
 

@@ -360,6 +360,95 @@ class TestCasWorker(unittest.TestCase):
         self.assertNotIn("At x=", or_bad["note"])
         self.assertIn("عند x=", or_bad["note"])
 
+    def test_v12_squeeze_gate_detection(self) -> None:
+        # w18: sin(x)/x at +oo MUST require Squeeze (not READY 0)
+        w18 = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "sin(x)/x", "var_name": "x", "point_raw": "+oo", "side": "both", "lang": "ar"},
+        )
+        self.assertEqual(w18["shield"]["code"], "NEED_SQUEEZE")
+        self.assertEqual(w18["shield"]["label"], "تأطير")
+        aud18 = dispatch_rpc(
+            "audit_proof",
+            {
+                "steps": [{"label": "Start", "guards": [], "oracle": None}],
+                "curr_ast": w18["astState"]["body"],
+                "var_name": "x",
+                "target_str": "+oo",
+                "direction": "BOTH",
+                "initial_indet_code": "NEED_SQUEEZE",
+                "sign_study_passed": False,
+                "squeeze_passed": False,
+                "lang": "ar",
+            },
+        )["audit"]
+        self.assertFalse(aud18["can_shatter_strict"])
+        self.assertTrue(aud18["needs_squeeze"])
+
+        # After Squeeze verified, strict mode shatters at 20/20
+        aud18_ok = dispatch_rpc(
+            "audit_proof",
+            {
+                "steps": [{"label": "Start", "guards": [], "oracle": None}],
+                "curr_ast": w18["astState"]["body"],
+                "var_name": "x",
+                "target_str": "+oo",
+                "direction": "BOTH",
+                "initial_indet_code": "NEED_SQUEEZE",
+                "sign_study_passed": False,
+                "squeeze_passed": True,
+                "lang": "ar",
+            },
+        )["audit"]
+        self.assertTrue(aud18_ok["can_shatter_strict"])
+        self.assertFalse(aud18_ok["needs_squeeze"])
+        self.assertEqual(aud18_ok["score_20"], 20)
+
+        # w19: x*sin(1/x) at 0 MUST require Squeeze
+        w19 = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "x*sin(1/x)", "var_name": "x", "point_raw": "0", "side": "both", "lang": "ar"},
+        )
+        self.assertEqual(w19["shield"]["code"], "NEED_SQUEEZE")
+
+        # (-1)^n / n at +oo MUST require Squeeze
+        alt = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "(-1)^n/n", "var_name": "n", "point_raw": "+oo", "side": "both", "lang": "ar"},
+        )
+        self.assertEqual(alt["shield"]["code"], "NEED_SQUEEZE")
+
+        # NON-FALSE-POSITIVE: sin(x)/x at 0 MUST stay 0/0 (NOT NEED_SQUEEZE!)
+        std0 = dispatch_rpc(
+            "create_custom_session",
+            {"expr_raw": "sin(x)/x", "var_name": "x", "point_raw": "0", "side": "both", "lang": "ar"},
+        )
+        self.assertEqual(std0["shield"]["code"], "0/0")
+
+    def test_v12_odd_root_negative_radicand_finite_points(self) -> None:
+        # Real bug caught by 162-exercise cross-check:
+        # At x = 1, -x - 7 = -8 < 0; SymPy complex branch returned 0 instead of 3!
+        cases = [
+            ("2BAC-NTHR-L2-D39F968D47", "-7/30"),
+            ("2BAC-NTHR-L3-0AE4769845", "3"),
+            ("2BAC-HYBR-L1-87B757D56B", "-4/51"),
+        ]
+        from engine.ast_cas import ast_to_sympy
+        import sympy as sp
+
+        for seed, expected in cases:
+            sess = dispatch_rpc("create_session", {"seed": seed, "lang": "ar"})
+            st = sess["astState"]
+            t_expr = ast_to_sympy(st["target"], use_real_root=False)
+            t_s = "+oo" if t_expr == sp.oo else ("-oo" if t_expr == -sp.oo else str(t_expr))
+            ev = dispatch_rpc(
+                "evaluate_limit",
+                {"ast": st["body"], "var_name": st["variable"], "target_str": t_s, "direction": st["dir"], "lang": "ar"},
+            )
+            self.assertTrue(ev["ok"], f"{seed}: {ev}")
+            self.assertFalse(ev.get("one_sided"), f"{seed} wrongly split: {ev}")
+            self.assertEqual(ev["value"], expected, f"{seed} got {ev['value']} != {expected}")
+
 
 if __name__ == "__main__":
     unittest.main()

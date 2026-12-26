@@ -1228,6 +1228,47 @@ def classify_indeterminate_form(ast_node: dict[str, Any], var_name: str, target_
         if "zero" in kinds and any(k in ("pos_inf", "neg_inf") for k in kinds):
             return _out("0*oo", "0 · ∞", True, False, "Boss Shield active: 0 · ∞! Rewrite as a fraction or substitute t.")
 
+    # Check for bounded oscillating terms (sin(u)/cos(u) with |u| -> ∞, or (-1)^n) that require Squeeze Theorem!
+    def _needs_squeeze_theorem(e: sp.Expr) -> bool:
+        for fn in e.atoms(sp.sin, sp.cos):
+            u = fn.args[0]
+            if not u.free_symbols:
+                continue
+            # Quick numeric check for |u| -> oo near target
+            try:
+                ufn = _fast_compile(u, var)
+                u_vals = []
+                for pv in near_pts:
+                    uv = _safe_eval(ufn, pv)
+                    if uv is not None:
+                        u_vals.append(abs(uv))
+                if len(u_vals) >= 2 and u_vals[-1] > 15.0 and u_vals[-1] > u_vals[0] * 1.4:
+                    return True
+            except Exception:
+                pass
+            if u.has(sp.Pow):
+                uk, _ = _fast_lim_kind(u)
+                if uk in ("pos_inf", "neg_inf"):
+                    return True
+        if var == N and pt == sp.oo:
+            for p_node in e.atoms(sp.Pow):
+                if p_node.exp.has(N) and p_node.base.is_number and p_node.base.is_real:
+                    try:
+                        if float(sp.N(p_node.base)) < 0:
+                            return True
+                    except Exception:
+                        pass
+        return False
+
+    if _needs_squeeze_theorem(expr):
+        return _out(
+            "NEED_SQUEEZE",
+            "Squeeze",
+            False,
+            False,
+            "Bounded oscillation detected! Prove the limit using the Squeeze Theorem: g(x) ≤ f(x) ≤ h(x).",
+        )
+
     # Fallback: check overall fast limit convergence
     fk, fv = _fast_lim_kind(expr)
     if fk == "zero":

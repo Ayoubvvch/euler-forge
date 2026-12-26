@@ -269,6 +269,7 @@ export interface ProofAuditCheck {
 export interface ProofAuditResult {
   can_shatter_strict: boolean;
   needs_sign_study: boolean;
+  needs_squeeze?: boolean;
   score_20: number;
   checks: ProofAuditCheck[];
   guards: string[];

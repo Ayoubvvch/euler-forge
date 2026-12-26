@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.request import urlopen
@@ -13,7 +15,7 @@ from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-SHOT_DIR = Path("/home/ubuntu/.gemini/antigravity-cli/brain/41635728-cafc-4c96-af4d-2c9d99795f4d/scratch")
+SHOT_DIR = Path(os.environ.get("EULER_QA_DIR") or (Path(tempfile.gettempdir()) / "euler-forge-e2e"))
 SHOT_DIR.mkdir(parents=True, exist_ok=True)
 
 

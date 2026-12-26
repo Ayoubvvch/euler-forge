@@ -115,6 +115,7 @@ export interface I18nStrings {
   perfect20: string;
   peekBannerTitle: string;
   continueTraining: string;
+  openSqueezeBtn: string;
 }
 
 const AR: I18nStrings = {
@@ -246,6 +247,7 @@ const AR: I18nStrings = {
   perfect20: 'علامة كاملة 20/20',
   peekBannerTitle: 'معاينة حرة (لم يُحتسب فوزاً)',
   continueTraining: 'أكمل الحل',
+  openSqueezeBtn: 'افتح تبويب التأطير',
   nodeActions: {
     commute_left: '← تقديم',
     commute_right: 'تأخير →',
@@ -415,6 +417,7 @@ const EN: I18nStrings = {
   perfect20: 'Perfect 20/20',
   peekBannerTitle: 'Free Peek (not ranked)',
   continueTraining: 'Continue Solving',
+  openSqueezeBtn: 'Open Squeeze Tab',
   nodeActions: {
     commute_left: '← Move',
     commute_right: 'Move →',
@@ -579,6 +582,7 @@ const FR: I18nStrings = {
   perfect20: 'Parfait 20/20',
   peekBannerTitle: 'Aperçu libre (non classé)',
   continueTraining: 'Continuer',
+  openSqueezeBtn: 'Ouvrir les Gendarmes',
   nodeActions: {
     ...EN.nodeActions,
     commute_left: '← Déplacer',
@@ -626,6 +630,8 @@ export function localizeShieldSummary(code: string | undefined, fallback: string
         return 'درع مفعّل: شكل غير محدد 0 · ∞ — حوّلها لكسر أو غيّر المتغير t!';
       case 'NEED_SIGN':
         return 'انكشف الدرع! تحقّق من إشارة المقام (0⁺ أو 0⁻) عبر التقييم.';
+      case 'NEED_SQUEEZE':
+        return 'رُصد تذبذب محدود! أثبت النهاية بمبرهنة التأطير g(x) ≤ f(x) ≤ h(x).';
       case 'READY':
         return 'تم تحطيم الدرع! العبارة جاهزة للتعويض المباشر — اضغط تقييم النهاية.';
       default:
@@ -643,6 +649,8 @@ export function localizeShieldSummary(code: string | undefined, fallback: string
       return 'Bouclier actif : F.I. 0 · ∞ — réécrivez en fraction ou changez de variable !';
     case 'NEED_SIGN':
       return 'Vérifiez le signe du dénominateur (0⁺ ou 0⁻) avec Évaluer.';
+    case 'NEED_SQUEEZE':
+      return 'Oscillation bornée détectée ! Prouvez la limite via les gendarmes g(x) ≤ f(x) ≤ h(x).';
     case 'READY':
       return 'Bouclier brisé ! Substitution directe prête — cliquez sur Évaluer.';
     default:
