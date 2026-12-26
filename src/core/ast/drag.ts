@@ -329,7 +329,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
               targetId: sib.expr.id,
               action: 'MERGE_FRAC',
               previewLatex: previewOf(merged, parent.id),
-              badge: 'Merge Frac',
+              badge: 'توحيد الكسرين',
               resultExpr: merged,
             });
             return;
@@ -343,7 +343,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
           targetId: sib.expr.id,
           action: 'COMMUTE',
           previewLatex: previewOf(commuted, parent.id),
-          badge: toIdx < fromIdx ? 'Move ←' : 'Move →',
+          badge: toIdx < fromIdx ? 'تبديل ←' : 'تبديل →',
           resultExpr: commuted,
         });
       });
@@ -361,7 +361,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
           targetId: sib.expr.id,
           action: res.forced ? 'FORCED_FACTOR' : 'FACTOR',
           previewLatex: previewOf(res.expr, addPair.add.id),
-          badge: res.forced ? `Forced Factor ${toPlainText(dragged)}` : `Factor out ${toPlainText(dragged)}`,
+          badge: res.forced ? `تعميل قسري بـ ${toPlainText(dragged)}` : `تعميل بـ ${toPlainText(dragged)}`,
           resultExpr: res.expr,
           guard: res.forced && containsVar(dragged) ? `${toPlainText(dragged)}≠0` : undefined,
         });
@@ -383,7 +383,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
               targetId: sib.id,
               action: 'DISTRIBUTE',
               previewLatex: previewOf(dist, parent.id),
-              badge: `Distribute ${toPlainText(dragged)}`,
+              badge: `نشر ${toPlainText(dragged)}`,
               resultExpr: dist,
             });
             return;
@@ -397,7 +397,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
           targetId: sib.id,
           action: 'COMMUTE',
           previewLatex: previewOf(comm, parent.id),
-          badge: 'Swap',
+          badge: 'تبديل',
           resultExpr: comm,
         });
       });
@@ -419,7 +419,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
           targetId: cand.id,
           action: 'CANCEL',
           previewLatex: previewOf(cancelled.expr, frac.id),
-          badge: `Cancel ${toPlainText(dragged.type === 'Pow' ? dragged.base : dragged)}`,
+          badge: `اختزال ${toPlainText(dragged.type === 'Pow' ? dragged.base : dragged)}`,
           resultExpr: cancelled.expr,
           guard: cancelled.guard,
         });
@@ -441,7 +441,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
         targetId: frac.id,
         action: 'SPLIT_FRAC',
         previewLatex: previewOf(split, frac.id),
-        badge: 'Split Fraction',
+        badge: 'فصل الكسر',
         resultExpr: split,
       });
     }
@@ -457,7 +457,7 @@ export function computeDropTargets(root: Expr, dragId: string): DragDropTarget[]
         targetId: rootNode.id,
         action: 'ROOT_EXTRACT',
         previewLatex: previewOf(ext.expr, rootNode.id),
-        badge: isEvenRoot(rootNode) ? 'Extract |…| from √' : 'Extract from ∛',
+        badge: isEvenRoot(rootNode) ? 'إخراج |…| من الجذر' : 'إخراج من الجذر الفردي',
         resultExpr: ext.expr,
         guard: ext.guard,
       });

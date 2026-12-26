@@ -949,6 +949,53 @@ export function LimitsWorkspace({
     return () => window.removeEventListener('keydown', onKey);
   }, [handleEvaluate, handleGlobalAction, handleNodeAction, selectedId, startSession, technique, difficulty]);
 
+  const handleApplyFreeStep = useCallback(
+    async (rawExpr: string) => {
+      if (!curAst) return;
+      try {
+        const parsed = await casRpc<{ ok: boolean; ast: Expr }>('parse_expr', {
+          raw: rawExpr,
+          var_name: curAst.variable,
+        });
+        await commitLocalAst(parsed.ast, `= ${rawExpr.slice(0, 22)}`, [], curAst.body, parsed.ast);
+      } catch (err) {
+        setFeedback({ text: err instanceof Error ? err.message : 'Invalid expression', kind: 'warn' });
+      }
+    },
+    [curAst, commitLocalAst]
+  );
+
+  const handleReplaceNodeExpr = useCallback(
+    async (nodeId: string, rawExpr: string) => {
+      if (!curAst) return;
+      const target = findById(curAst.body, nodeId);
+      if (!target) return;
+      try {
+        const parsed = await casRpc<{ ok: boolean; ast: Expr }>('parse_expr', {
+          raw: rawExpr,
+          var_name: curAst.variable,
+        });
+        const nextBody = replaceById(curAst.body, nodeId, parsed.ast);
+        await commitLocalAst(nextBody, `✎ → ${rawExpr.slice(0, 18)}`, [], target, parsed.ast);
+      } catch (err) {
+        setFeedback({ text: err instanceof Error ? err.message : 'Invalid expression', kind: 'warn' });
+      }
+    },
+    [curAst, commitLocalAst]
+  );
+
+  const handleSetSelection = useCallback((sid: string | null, pids: string[]) => {
+    setSelectedId(sid);
+    setPairIds(pids);
+    if (sid) synthFx.playSelect();
+  }, []);
+
+  const handleToggleStrictMode = useCallback(() => {
+    const next = { ...progressRef.current, strictMode: !progressRef.current.strictMode };
+    saveProgress(next);
+    onUpdateProgress(next);
+  }, [onUpdateProgress]);
+
   const solvedValue = useMemo(() => (curNode?.isSolved ? curNode.solvedValue || '' : null), [curNode]);
 
   const handleLoadVaultItem = useCallback(
@@ -1191,6 +1238,9 @@ export function LimitsWorkspace({
 
             <MathStage
               astState={curAst}
+              shield={curNode?.shield ?? null}
+              strictMode={progress.strictMode}
+              lang={lang}
               selectedId={selectedId}
               pairIds={pairIds}
               xrayEnabled={progress.xrayEnabled}
@@ -1201,8 +1251,15 @@ export function LimitsWorkspace({
               slashEvent={slashEvent}
               strings={strings}
               onSelectNode={handleSelectNode}
+              onSetSelection={handleSetSelection}
               onApplyDragMove={(dragId, t) => void handleDragMove(dragId, t)}
+              onDragSandboxAction={(action, rawExpr) => void handleGlobalAction(action, 'whole', 'custom', { expr: rawExpr })}
+              onApplyFreeStep={handleApplyFreeStep}
+              onReplaceNodeExpr={handleReplaceNodeExpr}
+              onGroupPair={() => void handleGroupPair()}
+              onCancelPair={() => void handleCancelPair()}
               onContextAction={(nid, rule) => void handleNodeAction(nid, rule)}
+              onToggleStrictMode={handleToggleStrictMode}
               onNextBoss={() => void startSession(technique, difficulty)}
               onForkAnotherWay={() => {
                 clearReplayTimers();

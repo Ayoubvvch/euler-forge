@@ -10,7 +10,7 @@
 export const REPO_SLUG = 'Ayoubvvch/euler-forge';
 export const RELEASES_LATEST_URL = `https://github.com/${REPO_SLUG}/releases/latest`;
 const GITHUB_API_LATEST = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`;
-export const FALLBACK_VERSION = '1.3.1';
+export const FALLBACK_VERSION = '1.4.0';
 
 export interface AppUpdateInfo {
   version: string;

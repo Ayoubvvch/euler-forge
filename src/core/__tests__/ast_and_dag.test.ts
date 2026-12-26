@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { computeDropTargets } from '../ast/drag';
 import { limitStateToCleanKaTeX, limitStateToInteractiveKaTeX, toCleanKaTeX, toPlainText } from '../ast/katex';
-import { cancelAcrossFrac, commuteSibling, groupSelectedTerms, splitFraction, ungroup } from '../ast/ops';
+import {
+  cancelAcrossFrac,
+  commuteSibling,
+  expandSelectionId,
+  groupSelectedTerms,
+  humanNodeRole,
+  selectExpressionRange,
+  shrinkSelectionId,
+  smartDefaultSelection,
+  splitFraction,
+  ungroup,
+} from '../ast/ops';
 import type { Expr, LimitAstState } from '../ast/types';
 import { createDag, exportPathLatex, forkFromRoot, getPathToNode, pushStep, redoDag, undoDag } from '../tree/derivationDag';
 import { compareSemver } from '../update/updater';
@@ -168,5 +179,48 @@ describe('Euler Forge Core AST & Drag Engine', () => {
     expect(compareSemver('1.10.0', 'v1.2.9')).toBeGreaterThan(0);
     expect(compareSemver('v1.2.0', '1.2.0')).toBe(0);
     expect(compareSemver('1.1.9', 'v1.2.0')).toBeLessThan(0);
+  });
+
+  it('supports smart expression selection, hierarchy widen/narrow, and range selection', () => {
+    // (x^2 + sin(x) - 1) / (x - 2)
+    const expr: Expr = {
+      type: 'Frac',
+      id: 'fr',
+      num: {
+        type: 'Add',
+        id: 'numAdd',
+        terms: [
+          {
+            id: 't1',
+            sign: 'PLUS',
+            expr: { type: 'Pow', id: 'p1', base: { type: 'Sym', id: 'x1', name: 'x' }, exp: { type: 'Num', id: 'e2', value: '2' } },
+          },
+          { id: 't2', sign: 'PLUS', expr: { type: 'Func', id: 's1', name: 'sin', args: [{ type: 'Sym', id: 'x2', name: 'x' }] } },
+          { id: 't3', sign: 'MINUS', expr: { type: 'Num', id: 'c1', value: '1' } },
+        ],
+      },
+      den: {
+        type: 'Add',
+        id: 'denAdd',
+        terms: [
+          { id: 't4', sign: 'PLUS', expr: { type: 'Sym', id: 'x3', name: 'x' } },
+          { id: 't5', sign: 'MINUS', expr: { type: 'Num', id: 'c2', value: '2' } },
+        ],
+      },
+    };
+
+    // Clicking bare exponent `2` selects `x^2` (not trapped on lone digit)
+    expect(smartDefaultSelection(expr, 'e2')).toBe('p1');
+    // Widen/narrow hierarchy
+    expect(expandSelectionId(expr, 'p1')).toBe('numAdd');
+    expect(expandSelectionId(expr, 'numAdd')).toBe('fr');
+    expect(shrinkSelectionId(expr, 'fr')).toBe('numAdd');
+    // Range selection across contiguous terms (sin(x) - 1)
+    const rng = selectExpressionRange(expr, 's1', 'c1');
+    expect(rng.mode).toBe('group');
+    expect(rng.pairIds).toEqual(['s1', 'c1']);
+    // Friendly Arabic role labels
+    expect(humanNodeRole(expr, expr.num, 'ar')).toBe('البسط');
+    expect(humanNodeRole(expr, expr.den, 'ar')).toBe('المقام');
   });
 });

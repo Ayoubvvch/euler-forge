@@ -205,6 +205,7 @@ jobs:
             '- **Portable (`Euler-Forge-Portable-win64.zip`)**: Extract anywhere and run `EulerForge.exe` directly. Includes `update-portable.bat` for 1-click updates.'
             ''
             '### What''s New & Included'
+            '- **v1.4.0 Clear Expression Selection & True Sandbox UX**: Integrated expression-hierarchy escalator (`Expand ▲` / `Narrow ▼`, click-again-to-widen, mouse wheel navigation, `Select Expr` range mode, friendly Arabic/EN/FR role badges), floating on-stage quick action bar with inline sub-expression editor (`✎`), labeled drag targets + big Drag Drop Action Tray (`×/÷` and `±` by dragged expression!), clear Goal banner, and a live Free-Step Scratchpad (`=`) verified in real time by the 3-Tier Oracle.'
             '- **In-App Update Button & Portable Self-Updater**: Checks GitHub Releases only when clicked (100% offline default). Portable ships `update-portable.bat` / `update-portable.ps1` with automatic backup & rollback. Installer supports signed `tauri-plugin-updater` v2 auto-updates.'
             '- **Module 01: Limits Lab** — 100% offline open mathematical sandbox powered by SymPy CAS sidecar.'
             '- **Strict Exam Mode & Proof Audit (20/20 Rubric)** — Blocks unresolved indeterminate forms, verifies domain guards & sign traps, and offers unranked Free Peek.'

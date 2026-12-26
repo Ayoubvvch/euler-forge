@@ -131,6 +131,24 @@ export interface I18nStrings {
   updateCheckFailed: string;
   updateManualHint: string;
   updatePortableHint: string;
+  goalLabel: string;
+  goalIndet: string;
+  goalNeedSign: string;
+  goalNeedSqueeze: string;
+  goalReady: string;
+  goalFreeSandbox: string;
+  selectRangeBtn: string;
+  selectRangeActive: string;
+  expandSelBtn: string;
+  shrinkSelBtn: string;
+  editInlineBtn: string;
+  applyStepBtn: string;
+  freeStepPlaceholder: string;
+  freeStepLabel: string;
+  dragTrayTitle: string;
+  dragMulDivLabel: string;
+  dragAddSubLabel: string;
+  clickAgainTip: string;
 }
 
 const AR: I18nStrings = {
@@ -278,6 +296,24 @@ const AR: I18nStrings = {
   updateCheckFailed: 'تعذّر التحقق من التحديثات (تحقّق من الاتصال بالإنترنت).',
   updateManualHint: 'هذه النسخة مبنية بدون مفتاح توقيع التحديث التلقائي — يمكنك تحميل المثبّت الجديد من صفحة الإصدارات.',
   updatePortableHint: 'سيُغلق التطبيق مؤقتاً ويشغّل update-portable.ps1 لتحديث الملفات بأمان ثم إعادة فتحه.',
+  goalLabel: 'الهدف',
+  goalIndet: 'ارفع الشكل غير المحدد ({code}) بتحديد عبارة أو سحبها أو كتابة خطوتك، ثم قيّم النهاية.',
+  goalNeedSign: 'الشكل غير المحدد زال! الآن ادرس إشارة المقام (0⁺ أو 0⁻) لإيجاد ±∞.',
+  goalNeedSqueeze: 'يوجد تذبذب محدود — افتح تبويب «التأطير» وأثبت g(x) ≤ f(x) ≤ h(x).',
+  goalReady: 'جاهز! يمكنك التعويض المباشر والضغط على «تقييم النهاية».',
+  goalFreeSandbox: 'وضع الرمل الحر: اسحب، حدّد أي عبارة، عدّل أي جزء مباشرة، أو اكتب أي خطوة بالأسفل!',
+  selectRangeBtn: 'تحديد عبارة',
+  selectRangeActive: 'اختر الطرف الثاني للعبارة',
+  expandSelBtn: 'توسيع ▲',
+  shrinkSelBtn: 'تضييق ▼',
+  editInlineBtn: 'تعديل مباشر',
+  applyStepBtn: 'نفّذ الخطوة',
+  freeStepPlaceholder: 'اكتب الخطوة التالية أو عدّل المعادلة بحرية… مثال: ((x-2)*(x+2))/(x-2)',
+  freeStepLabel: 'مسودة حرة (=)',
+  dragTrayTitle: 'أفلت العبارة هنا لتطبيق التحويل فوراً:',
+  dragMulDivLabel: '× / ÷ بها',
+  dragAddSubLabel: '+ / − بها',
+  clickAgainTip: 'انقر للتحديد • انقر مجدداً لتوسيع العبارة • عجلة الماوس للتوسيع/التضييق • اسحب على هدف مضيء',
   nodeActions: {
     commute_left: '← تقديم',
     commute_right: 'تأخير →',
@@ -463,6 +499,24 @@ const EN: I18nStrings = {
   updateCheckFailed: 'Could not check for updates (check your internet connection).',
   updateManualHint: 'This build has no signing key configured yet — download the latest installer directly from GitHub Releases.',
   updatePortableHint: 'The app will close briefly, run update-portable.ps1 to safely swap binaries, and relaunch automatically.',
+  goalLabel: 'Goal',
+  goalIndet: 'Lift the indeterminate form ({code}) by selecting/dragging an expression or writing your step, then Evaluate.',
+  goalNeedSign: 'Form cleared! Study the denominator sign (0⁺ / 0⁻) to determine ±∞.',
+  goalNeedSqueeze: 'Bounded oscillation — open the Squeeze tab and prove g(x) ≤ f(x) ≤ h(x).',
+  goalReady: 'Ready! Direct substitution works — press Evaluate Limit.',
+  goalFreeSandbox: 'Free Sandbox: drag, select any expression, edit inline, or write any next line below!',
+  selectRangeBtn: 'Select Expr',
+  selectRangeActive: 'Click end term of expression',
+  expandSelBtn: 'Expand ▲',
+  shrinkSelBtn: 'Narrow ▼',
+  editInlineBtn: 'Edit Inline',
+  applyStepBtn: 'Apply Step',
+  freeStepPlaceholder: 'Write the next step freely… e.g. ((x-2)*(x+2))/(x-2)',
+  freeStepLabel: 'Free Scratchpad (=)',
+  dragTrayTitle: 'Drop the expression onto a move below:',
+  dragMulDivLabel: '× / ÷ by it',
+  dragAddSubLabel: '+ / − by it',
+  clickAgainTip: 'Click to select • Click again to widen • Wheel to widen/narrow • Drag onto a lit target',
   nodeActions: {
     commute_left: '← Move',
     commute_right: 'Move →',
@@ -643,6 +697,24 @@ const FR: I18nStrings = {
   updateCheckFailed: 'Impossible de vérifier les mises à jour (vérifiez la connexion).',
   updateManualHint: 'Cette version n’a pas encore de clé de signature — téléchargez l’installeur depuis GitHub Releases.',
   updatePortableHint: 'L’application va se fermer, exécuter update-portable.ps1 puis se relancer automatiquement.',
+  goalLabel: 'Objectif',
+  goalIndet: 'Levez la forme indéterminée ({code}) en sélectionnant/glissant une expression ou en écrivant l’étape.',
+  goalNeedSign: 'Forme levée ! Étudiez le signe du dénominateur (0⁺ / 0⁻) pour trouver ±∞.',
+  goalNeedSqueeze: 'Oscillation bornée — ouvrez l’onglet Gendarmes et prouvez g(x) ≤ f(x) ≤ h(x).',
+  goalReady: 'Prêt ! La substitution directe fonctionne — cliquez sur Évaluer.',
+  goalFreeSandbox: 'Bac à sable libre : glissez, sélectionnez une expression, modifiez ou écrivez librement !',
+  selectRangeBtn: 'Sélect. expr.',
+  selectRangeActive: 'Cliquez le terme final',
+  expandSelBtn: 'Élargir ▲',
+  shrinkSelBtn: 'Réduire ▼',
+  editInlineBtn: 'Éditer ici',
+  applyStepBtn: 'Appliquer',
+  freeStepPlaceholder: 'Écrivez librement l’étape suivante… ex : ((x-2)*(x+2))/(x-2)',
+  freeStepLabel: 'Brouillon libre (=)',
+  dragTrayTitle: 'Déposez l’expression sur une action :',
+  dragMulDivLabel: '× / ÷ par elle',
+  dragAddSubLabel: '+ / − par elle',
+  clickAgainTip: 'Clic: choisir • Reclic: élargir • Molette: élargir/réduire • Glisser vers une cible',
   nodeActions: {
     ...EN.nodeActions,
     commute_left: '← Déplacer',

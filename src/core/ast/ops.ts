@@ -152,6 +152,152 @@ export function findParent(root: Expr, targetId: string): Expr | null {
   return chain.length >= 2 ? chain[chain.length - 2].expr : null;
 }
 
+/** Step one level UP from the currently selected node to its enclosing expression. */
+export function expandSelectionId(root: Expr, currentId: string): string {
+  const chain = breadcrumbsTo(root, currentId);
+  if (chain.length <= 1) return root.id;
+  return chain[chain.length - 2].id;
+}
+
+/** Step one level DOWN to the primary child expression of the currently selected node. */
+export function shrinkSelectionId(root: Expr, currentId: string): string | null {
+  const node = findById(root, currentId);
+  if (!node) return null;
+  switch (node.type) {
+    case 'Neg':
+      return node.child.id;
+    case 'Group':
+      return node.inner.id;
+    case 'Add':
+      return node.terms[0]?.expr.id ?? null;
+    case 'Mul':
+      return node.factors[0]?.id ?? null;
+    case 'Frac':
+      return node.num.id;
+    case 'Pow':
+      return node.base.id;
+    case 'Root':
+      return node.radicand.id;
+    case 'Func':
+      return node.args[0]?.id ?? null;
+    default:
+      return null;
+  }
+}
+
+/** Return the smallest enclosing expression node containing all given IDs. */
+export function findLowestCommonAncestor(root: Expr, ids: string[]): Expr | null {
+  if (ids.length === 0) return null;
+  const chains = ids.map((id) => breadcrumbsTo(root, id)).filter((c) => c.length > 0);
+  if (chains.length === 0) return null;
+  let lca: Expr = chains[0][0].expr;
+  const minLen = Math.min(...chains.map((c) => c.length));
+  for (let i = 0; i < minLen; i++) {
+    const id = chains[0][i].id;
+    if (chains.every((c) => c[i].id === id)) {
+      lca = chains[0][i].expr;
+    } else {
+      break;
+    }
+  }
+  return lca;
+}
+
+/**
+ * Resolve a pair of clicked IDs into either:
+ * - all contiguous sibling terms/factors when they share an Add/Mul parent, or
+ * - their lowest common ancestor expression otherwise.
+ */
+export function selectExpressionRange(
+  root: Expr,
+  startId: string,
+  endId: string
+): { mode: 'group' | 'node'; selectedId: string; pairIds: string[] } {
+  if (startId === endId) {
+    return { mode: 'node', selectedId: startId, pairIds: [] };
+  }
+  const chainA = breadcrumbsTo(root, startId);
+  const chainB = breadcrumbsTo(root, endId);
+  const lca = findLowestCommonAncestor(root, [startId, endId]);
+  if (!lca) return { mode: 'node', selectedId: endId, pairIds: [] };
+
+  const idxA = chainA.findIndex((c) => c.id === lca.id);
+  const idxB = chainB.findIndex((c) => c.id === lca.id);
+  const childA = idxA >= 0 ? chainA[idxA + 1]?.id : undefined;
+  const childB = idxB >= 0 ? chainB[idxB + 1]?.id : undefined;
+
+  if (lca.type === 'Add' && childA && childB) {
+    const iA = lca.terms.findIndex((t) => t.expr.id === childA);
+    const iB = lca.terms.findIndex((t) => t.expr.id === childB);
+    if (iA !== -1 && iB !== -1) {
+      const lo = Math.min(iA, iB);
+      const hi = Math.max(iA, iB);
+      if (lo === 0 && hi === lca.terms.length - 1) {
+        return { mode: 'node', selectedId: lca.id, pairIds: [] };
+      }
+      return {
+        mode: 'group',
+        selectedId: lca.id,
+        pairIds: lca.terms.slice(lo, hi + 1).map((t) => t.expr.id),
+      };
+    }
+  }
+
+  return { mode: 'node', selectedId: lca.id, pairIds: [] };
+}
+
+/** Friendly localized role name for any AST node inside an equation. */
+export function humanNodeRole(root: Expr, node: Expr, lang: 'ar' | 'en' | 'fr' = 'ar'): string {
+  const isRoot = root.id === node.id;
+  const parent = findParent(root, node.id);
+  const tr = (ar: string, en: string, fr: string) => (lang === 'ar' ? ar : lang === 'fr' ? fr : en);
+  if (isRoot) return tr('العبارة كاملة', 'Whole', 'Tout');
+  if (parent?.type === 'Frac') {
+    if (parent.num.id === node.id) return tr('البسط', 'Numerator', 'Numérateur');
+    if (parent.den.id === node.id) return tr('المقام', 'Denominator', 'Dénominateur');
+  }
+  if (parent?.type === 'Pow' && parent.exp.id === node.id) return tr('الأس', 'Exponent', 'Exposant');
+  if (parent?.type === 'Root' && parent.radicand.id === node.id) return tr('ما داخل الجذر', 'Radicand', 'Radicande');
+  switch (node.type) {
+    case 'Frac':
+      return tr('كسر', 'Fraction', 'Fraction');
+    case 'Add':
+      return tr('مجموع / فرق', 'Sum', 'Somme');
+    case 'Mul':
+      return tr('جداء', 'Product', 'Produit');
+    case 'Group':
+      return tr('قوس (…)', 'Group', 'Groupe');
+    case 'Root':
+      return tr('جذر', 'Root', 'Racine');
+    case 'Pow':
+      return tr('قوة', 'Power', 'Puissance');
+    case 'Func':
+      return tr(`دالة ${node.name}`, `${node.name}(…)`, `${node.name}(…)`);
+    case 'Neg':
+      return tr('سالب', 'Negative', 'Opposé');
+    case 'Sym':
+      return tr('متغير', 'Variable', 'Variable');
+    case 'Num':
+      return tr('عدد', 'Number', 'Nombre');
+  }
+}
+
+/** Pick a user-friendly initial node when clicking inside a fraction/power/function. */
+export function smartDefaultSelection(root: Expr, hitId: string): string {
+  const node = findById(root, hitId);
+  if (!node) return hitId;
+  const parent = findParent(root, hitId);
+  // If user clicks a bare digit exponent like `2` inside `x²`, default to selecting `x²`!
+  if (parent?.type === 'Pow' && parent.exp.id === hitId && node.type === 'Num') {
+    return parent.id;
+  }
+  // If user clicks a bare variable directly inside a lone `x²`, select `x²` so they don't lose the power
+  if (parent?.type === 'Pow' && parent.base.id === hitId && node.type === 'Sym') {
+    return parent.id;
+  }
+  return hitId;
+}
+
 export function replaceById(root: Expr, targetId: string, replacement: Expr): Expr {
   if (root.id === targetId) return replacement;
   switch (root.type) {
